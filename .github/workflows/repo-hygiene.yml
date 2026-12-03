@@ -1,0 +1,64 @@
+name: Repository hygiene
+
+# Weekly maintenance checks (not a required check):
+# - stale-branches: reports remote branches without an open PR older than 14 days (playpilot H5).
+# - cargo-audit: checks Cargo.lock against the RustSec Advisory Database.
+on:
+  schedule:
+    - cron: "47 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-hygiene
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_TARGET_DIR: target
+  CARGO_BUILD_JOBS: "4"
+  CARGO_AUDIT_VERSION: "0.23.0"
+
+jobs:
+  stale-branches:
+    name: Stale branches (H5)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Report stale branches without an open PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: cargo xtask repo-hygiene --repo "$GITHUB_REPOSITORY" --days 14 --issue
+
+  cargo-audit:
+    name: Cargo audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cargo-audit
+          key: cargo-audit-${{ runner.os }}-${{ env.CARGO_AUDIT_VERSION }}
+      - name: Install cargo-audit (pinned)
+        run: |
+          if [ ! -x "$RUNNER_TEMP/cargo-audit/bin/cargo-audit" ]; then
+            cargo install --locked --root "$RUNNER_TEMP/cargo-audit" --version "$CARGO_AUDIT_VERSION" cargo-audit
+          fi
+      - name: Audit Cargo.lock
+        # RUSTSEC-2024-0429 (glib 0.18) was dismissed by the owner on 2026-11-19 as not_used (#30).
+        run: '"$RUNNER_TEMP/cargo-audit/bin/cargo-audit" audit --ignore RUSTSEC-2024-0429'
