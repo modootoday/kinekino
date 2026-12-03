@@ -2,6 +2,7 @@
 //! long-running `SourceProvider` worker over JSON lines (ADR 20261106051332).
 mod document;
 pub mod document_wire;
+mod integrity;
 mod manifest;
 mod process;
 mod stdio;
@@ -11,7 +12,8 @@ pub mod wire;
 mod worker;
 
 pub use document::{DocumentPlugin, DocumentRules, install_fixture_rules};
+pub use integrity::{VerifiedExecutable, verify_executable};
 pub use manifest::{
-    Categories, DocumentSpec, MANIFEST_FILE, PluginManifest, default_dir, discover,
+    Categories, DocumentSpec, MANIFEST_FILE, PluginManifest, Signature, default_dir, discover,
 };
 pub use process::ProcessSource;
