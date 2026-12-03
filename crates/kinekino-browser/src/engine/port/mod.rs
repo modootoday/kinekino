@@ -11,7 +11,7 @@ pub use error::{EngineError, EngineResult};
 pub use event::BrowserEvent;
 pub use kind::EngineKind;
 pub use network::{InterceptedRequest, NetworkInterceptor, RequestDecision};
-pub use protocol::{ProtocolEvent, ProtocolSession};
+pub use protocol::{CoreProtocolBridge, ProtocolEvent, ProtocolSession};
 
 /// Navigation, script and event surface of one browser view.
 ///

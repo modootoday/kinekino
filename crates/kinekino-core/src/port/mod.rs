@@ -7,6 +7,7 @@
 //!   through [`credential::CredentialStore`] only.
 //! - factories are registered in a [`registry::Registry`] and chosen by platform,
 //!   required capabilities and policy.
+pub mod browser_protocol;
 pub mod capability;
 pub mod contract;
 pub mod credential;
