@@ -95,22 +95,37 @@ pub fn labels(root: &Path, repo: &str, out: &mut Vec<Finding>) -> Result<(), Str
     Ok(())
 }
 
+/// Keys GitHub omits from `GET /repos/{owner}/{repo}` for a non-admin `GITHUB_TOKEN`.
+const TOKEN_UNREADABLE_REPO_KEYS: [&str; 6] = [
+    "security_and_analysis",
+    "allow_auto_merge",
+    "delete_branch_on_merge",
+    "allow_merge_commit",
+    "allow_rebase_merge",
+    "allow_squash_merge",
+];
+
 pub fn repository(
     root: &Path,
     repo: &str,
     out: &mut Vec<Finding>,
     notes: &mut Notes,
 ) -> Result<(), String> {
-    let mut expected = read_json(&root.join(".github/settings/repository.json"))?;
+    let expected = read_json(&root.join(".github/settings/repository.json"))?;
     let live = github::get(&format!("repos/{repo}"))?;
+    compare_repository(expected, &live, out, notes)
+}
+
+fn compare_repository(
+    mut expected: Value,
+    live: &Value,
+    out: &mut Vec<Finding>,
+    notes: &mut Notes,
+) -> Result<(), String> {
     let obj = expected
         .as_object_mut()
         .ok_or("repository.json: not an object")?;
-    for key in [
-        "security_and_analysis",
-        "allow_auto_merge",
-        "delete_branch_on_merge",
-    ] {
+    for key in TOKEN_UNREADABLE_REPO_KEYS {
         if obj.contains_key(key) && live.get(key).is_none() {
             obj.remove(key);
             notes.push(format!(
@@ -118,11 +133,65 @@ pub fn repository(
             ));
         }
     }
-    for d in diff(&expected, &live, "repository") {
+    for d in diff(&expected, live, "repository") {
         out.push(Finding {
             area: "repository settings".into(),
             detail: d,
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_unreadable_repository_keys_instead_of_reporting_drift() {
+        let expected = json!({
+            "delete_branch_on_merge": true,
+            "allow_merge_commit": true,
+            "allow_squash_merge": false,
+            "allow_rebase_merge": false,
+            "allow_auto_merge": true,
+            "security_and_analysis": {
+                "secret_scanning": { "status": "enabled" }
+            }
+        });
+        let live = json!({ "name": "kinekino" });
+        let mut findings = Vec::new();
+        let mut notes = Vec::new();
+        compare_repository(expected, &live, &mut findings, &mut notes).unwrap();
+        assert!(
+            findings.is_empty(),
+            "unexpected findings: {:?}",
+            findings.iter().map(|f| &f.detail).collect::<Vec<_>>()
+        );
+        assert_eq!(notes.len(), TOKEN_UNREADABLE_REPO_KEYS.len());
+    }
+
+    #[test]
+    fn reports_drift_when_merge_method_keys_are_readable_and_differ() {
+        let expected = json!({
+            "allow_merge_commit": true,
+            "allow_squash_merge": false,
+            "default_branch": "main"
+        });
+        let live = json!({
+            "allow_merge_commit": false,
+            "allow_squash_merge": false
+        });
+        let mut findings = Vec::new();
+        let mut notes = Vec::new();
+        compare_repository(expected, &live, &mut findings, &mut notes).unwrap();
+        assert!(notes.is_empty());
+        let details: Vec<&str> = findings.iter().map(|f| f.detail.as_str()).collect();
+        assert_eq!(
+            details,
+            vec![
+                "repository.allow_merge_commit: file true, live false",
+                "repository.default_branch: missing",
+            ]
+        );
+    }
 }
