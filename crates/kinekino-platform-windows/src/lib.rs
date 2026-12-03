@@ -1,6 +1,7 @@
 //! Windows adapter (stub). Win32 window, mpv parent surface and WebView2 code move here in step 3+.
 //! Windows-only crate: empty on other targets so `--workspace` builds stay green.
 #![cfg(windows)]
+pub mod credential;
 pub mod fs;
 pub mod id;
 pub mod io;
