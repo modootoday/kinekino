@@ -5,6 +5,7 @@ use super::{
     job::FamilyJob,
     job::prepared::PreparedFamilyJob,
     pipe::ChildPipe,
+    sandbox::AppContainerSandbox,
 };
 use kinekino_core::platform::process::{
     CONTROL_ARGUMENT, DATA_ARGUMENT, Deadline, END_ARGUMENT, FamilyBudget, FaultPoint, LaunchState,
@@ -23,6 +24,7 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation},
+        Security::SECURITY_CAPABILITIES,
         System::{Pipes::CreatePipe, Threading::*},
     },
     core::{PCWSTR, PWSTR},
@@ -36,10 +38,16 @@ impl Attributes {
     fn ptr(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
         LPPROC_THREAD_ATTRIBUTE_LIST(self.storage.as_mut_ptr().cast())
     }
-    fn new(handles: &[HANDLE], fail_after_init: bool) -> io::Result<Self> {
+    fn new(
+        handles: &[HANDLE],
+        security_caps: Option<&SECURITY_CAPABILITIES>,
+        fail_after_init: bool,
+    ) -> io::Result<Self> {
+        let attr_count = if security_caps.is_some() { 2 } else { 1 };
         let mut bytes = 0;
         // SAFETY: sizing query passes no storage, as required by Win32.
-        let sizing = unsafe { InitializeProcThreadAttributeList(None, 1, None, &mut bytes) };
+        let sizing =
+            unsafe { InitializeProcThreadAttributeList(None, attr_count, None, &mut bytes) };
         if sizing.is_ok()
             || sizing
                 .as_ref()
@@ -61,9 +69,9 @@ impl Attributes {
             initialized: false,
         };
         // SAFETY: 16-byte aligned initialized storage survives through CreateProcess; handle array
-        // remains live in the caller through CreateProcess and contains inheritable duplicates only.
+        // and optional SECURITY_CAPABILITIES remain live in the caller through CreateProcess.
         unsafe {
-            InitializeProcThreadAttributeList(Some(result.ptr()), 1, None, &mut bytes)
+            InitializeProcThreadAttributeList(Some(result.ptr()), attr_count, None, &mut bytes)
                 .map_err(error)?;
             result.initialized = true;
             if fail_after_init {
@@ -79,6 +87,20 @@ impl Attributes {
                 None,
             )
             .map_err(error)?;
+            if let Some(caps) = security_caps {
+                UpdateProcThreadAttribute(
+                    result.ptr(),
+                    0,
+                    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize,
+                    Some((caps as *const SECURITY_CAPABILITIES).cast()),
+                    size_of::<SECURITY_CAPABILITIES>(),
+                    None,
+                    None,
+                )
+                .map_err(|e| {
+                    io::Error::other(format!("UpdateProcThreadAttribute(SEC_CAPS): {e}"))
+                })?;
+            }
         }
         Ok(result)
     }
@@ -277,7 +299,32 @@ fn spawn_inner(
             return Err(io::Error::other("command line exceeds UTF-16 bound"));
         }
         command.push(0);
-        let env = spec_environment.as_ref().map(environment).transpose()?;
+        let env_map = if let Some(policy) = sandbox.as_ref() {
+            let mut m = policy.environment.clone();
+            for key in ["SystemRoot", "SystemDrive", "LOCALAPPDATA", "TEMP", "TMP"] {
+                let present = m.keys().any(|k| k.eq_ignore_ascii_case(key));
+                if !present {
+                    if let Some(scratch) = policy.scratch.as_ref()
+                        && matches!(key, "TEMP" | "TMP")
+                    {
+                        m.insert(key.into(), scratch.as_os_str().to_os_string());
+                    } else if let Some(val) = std::env::var_os(key) {
+                        m.insert(key.into(), val);
+                    }
+                }
+            }
+            Some(m)
+        } else {
+            spec_environment
+        };
+        let env = env_map.as_ref().map(environment).transpose()?;
+        let mut active_sandbox = sandbox
+            .as_ref()
+            .map(|policy| AppContainerSandbox::prepare(policy, &executable))
+            .transpose()?;
+        let security_caps = active_sandbox
+            .as_mut()
+            .map(AppContainerSandbox::security_capabilities);
         let job = match prepared_job {
             Some((job, _)) => job,
             None => FamilyJob::new()?,
@@ -325,7 +372,7 @@ fn spawn_inner(
             return Err(io::Error::other("injected attribute failure"));
         }
         let fail_after_init = fault == Some(FaultPoint::AttributeInitialized);
-        let mut attributes = Attributes::new(&handles, fail_after_init)?;
+        let mut attributes = Attributes::new(&handles, security_caps.as_ref(), fail_after_init)?;
         let startup = STARTUPINFOEXW {
             StartupInfo: STARTUPINFOW {
                 cb: size_of::<STARTUPINFOEXW>() as u32,
@@ -357,7 +404,7 @@ fn spawn_inner(
                 &startup.StartupInfo,
                 &mut created,
             )
-            .map_err(error)?;
+            .map_err(|e| io::Error::other(format!("CreateProcessW: {e}")))?;
         }
         let process = unsafe { Handle::from_raw(created.hProcess) };
         let thread = unsafe { Handle::from_raw(created.hThread) };
@@ -375,6 +422,7 @@ fn spawn_inner(
             state: LaunchState::UnassignedSuspended,
             outer_job_observed: false,
             fault,
+            _sandbox: active_sandbox,
         })
     })();
     let mut owner = setup.map_err(|error| before("prepare_or_create", error))?;

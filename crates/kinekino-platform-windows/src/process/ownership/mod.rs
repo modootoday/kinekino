@@ -7,6 +7,7 @@ mod job;
 mod launch;
 mod monotonic;
 mod pipe;
+mod sandbox;
 use self::{
     handles::{Handle, error},
     job::FamilyJob,
@@ -31,10 +32,10 @@ pub const CAPABILITIES: ProcessCapabilities = ProcessCapabilities {
     affinity_budget: Enforcement::Enforced,
     family_memory_peaks: Enforcement::Enforced,
     exact_family_count: true,
-    // Sandbox adapters are later slices (ADR 20261109051610); until then nothing is enforced.
-    sandbox_file_access: Enforcement::Unsupported,
-    sandbox_network: Enforcement::Unsupported,
-    sandbox_system_calls: Enforcement::Unsupported,
+    // Windows AppContainer inside the kill-on-close Job Object (ADR 20261109051610 decision 7).
+    sandbox_file_access: Enforcement::Enforced,
+    sandbox_network: Enforcement::Enforced,
+    sandbox_system_calls: Enforcement::Enforced,
 };
 
 #[derive(Debug, Default)]
@@ -85,6 +86,7 @@ pub(crate) struct WindowsFamily {
     state: LaunchState,
     outer_job_observed: bool,
     fault: Option<FaultPoint>,
+    _sandbox: Option<sandbox::AppContainerSandbox>,
 }
 impl WindowsFamily {
     fn terminate(&self) -> io::Result<()> {
