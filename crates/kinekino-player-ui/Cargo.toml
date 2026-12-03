@@ -17,15 +17,19 @@ kinekino-libmpv.workspace = true
 winit.workspace = true
 blitz-shell.workspace = true
 rfd = { workspace = true, features = ["xdg-portal"] }
+png.workspace = true
 
 # EWMH window actions where Meari's platform port has no window state (X11).
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 x11rb.workspace = true
-png.workspace = true
 
 # Tray presence (StatusNotifierItem over the session bus, ADR 20261107231529).
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
+
+# Windows window icon and tray presence (Shell_NotifyIconW, ADR 20261107231529).
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [lints]
 workspace = true

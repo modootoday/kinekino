@@ -7,6 +7,7 @@
 //! `Unsupported`. Other platforms have no adapter yet (`Unsupported`). Either way a failure
 //! is reported once and the player carries on, as with the window icon. Registration talks
 //! to the bus on its own thread, never on the window loop.
+#[cfg(any(test, target_os = "linux"))]
 use super::icon::IconImage;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub const TOOLTIP: &str = "kinekino";
 
 /// Derived icon sizes offered to the tray host; it scales to its own panel size.
+#[cfg(any(test, target_os = "linux"))]
 const SIZES: [u32; 4] = [16, 24, 32, 48];
 
 /// Why there is no tray item.
@@ -46,6 +48,7 @@ impl Activation {
 
 /// StatusNotifierItem `IconPixmap`: (width, height, ARGB32 in network byte order) for each
 /// offered size of the derived app icon.
+#[cfg(any(test, target_os = "linux"))]
 pub fn pixmaps(images: &[IconImage]) -> Vec<(i32, i32, Vec<u8>)> {
     images
         .iter()
@@ -66,6 +69,7 @@ pub fn pixmaps(images: &[IconImage]) -> Vec<(i32, i32, Vec<u8>)> {
 /// A bus name for a new tray item. The player window (and its tray item) is rebuilt on
 /// remount while the old connection may still be letting go of its name, so each item gets
 /// its own instance number.
+#[cfg(any(test, target_os = "linux"))]
 pub fn item_name() -> String {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -93,6 +97,7 @@ pub fn warning(e: &TrayError) -> String {
 }
 
 /// Keeps a tray item registered by [`in_background`]; dropping it lets the item go.
+#[cfg(any(test, target_os = "linux"))]
 pub struct Background {
     _stop: std::sync::mpsc::Sender<()>,
 }
@@ -100,6 +105,7 @@ pub struct Background {
 /// Runs `register` on its own thread so a slow or silent tray host never holds up the window
 /// loop. A failure is reported once from that thread. What `register` returns (the bus
 /// connection) is kept alive there until the returned handle is dropped.
+#[cfg(any(test, target_os = "linux"))]
 pub fn in_background<C: 'static>(
     register: impl FnOnce() -> Result<C, TrayError> + Send + 'static,
 ) -> Result<Background, TrayError> {
@@ -120,11 +126,13 @@ pub fn in_background<C: 'static>(
 
 /// The tray item seen from the window loop: the activation flag plus the registration
 /// thread's handle.
+#[cfg(target_os = "linux")]
 struct Tray {
     activation: Activation,
     _registered: Background,
 }
 
+#[cfg(target_os = "linux")]
 impl TrayPresence for Tray {
     fn take_activation(&self) -> bool {
         self.activation.take()
@@ -144,7 +152,11 @@ pub fn install() -> Result<Box<dyn TrayPresence>, TrayError> {
         _registered: registered,
     }))
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub fn install() -> Result<Box<dyn TrayPresence>, TrayError> {
+    super::win32::install_tray()
+}
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn install() -> Result<Box<dyn TrayPresence>, TrayError> {
     Err(TrayError::Unsupported)
 }

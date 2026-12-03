@@ -1,7 +1,5 @@
 //! The OS window: Meari's prepared native driver (winit + softbuffer) hosting the player
-//! document, with engine frames uploaded as the `<video>` texture each tick. One code path
-//! for every OS; window actions (minimize/maximize/fullscreen) use Meari's action port, with
-//! an X11 fallback (`window::actions`); a failed action is logged and the player keeps running.
+//! document with libmpv frames uploaded each tick; window actions use Meari's port (X11 fallback).
 use crate::controller::{Controller, Effect, Engine};
 use crate::session::Session;
 use crate::texture::VideoTexture;
@@ -11,7 +9,7 @@ mod context;
 mod drop;
 mod edges;
 mod nochild;
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 mod presence;
 mod typing;
 use actions::{PortRefusal, WindowOps};
@@ -236,7 +234,7 @@ struct App<E: Engine> {
     resized_to: Option<edges::Rect>,
     /// Last press on the caption row, for double-click maximize.
     caption_press: Option<Instant>,
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
     presence: presence::Presence,
 }
 
@@ -378,6 +376,8 @@ impl<E: Engine> App<E> {
         let poll = Instant::now() >= self.next_poll;
         #[cfg(all(unix, not(target_os = "macos")))]
         self.presence.step(self.x11.as_ref(), self.window_id);
+        #[cfg(windows)]
+        self.presence.step_win32(self.window_id);
         self.observe(poll);
         {
             let mut shared = self.shared.borrow_mut();
@@ -571,7 +571,7 @@ pub fn run<E: Engine>(controller: Controller<E>, options: Options) -> Result<Rep
             #[cfg(all(unix, not(target_os = "macos")))]
             resized_to: None,
             caption_press: None,
-            #[cfg(all(unix, not(target_os = "macos")))]
+            #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
             presence: presence::Presence::default(),
         };
         winit::event_loop::run_on_demand::EventLoopExtRunOnDemand::run_app_on_demand(

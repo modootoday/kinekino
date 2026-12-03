@@ -28,6 +28,7 @@ const SIZES: [(u32, &[u8]); 5] = [
 ];
 
 /// One decoded icon image: straight (non-premultiplied) RGBA rows.
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IconImage {
     pub width: u32,
@@ -35,8 +36,15 @@ pub struct IconImage {
     pub rgba: Vec<u8>,
 }
 
+/// Raw embedded PNG bytes for one derived icon size (`16`, `24`, `32`, `48`, or `64`).
+#[cfg(windows)]
+pub fn png_bytes(size: u32) -> Option<&'static [u8]> {
+    SIZES.iter().find(|&&(s, _)| s == size).map(|&(_, b)| b)
+}
+
 /// Decodes every embedded size. An asset that fails to decode, is not square at its
 /// declared size, or is not 8-bit RGBA is an error, never a silently missing icon.
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
 pub fn app_icons() -> Result<Vec<IconImage>, String> {
     SIZES
         .iter()
@@ -44,6 +52,7 @@ pub fn app_icons() -> Result<Vec<IconImage>, String> {
         .collect()
 }
 
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
 fn decode(size: u32, bytes: &[u8]) -> Result<IconImage, String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
@@ -79,6 +88,7 @@ fn decode(size: u32, bytes: &[u8]) -> Result<IconImage, String> {
 
 /// Hands the app icon to the player's X window, once per window. A failure is reported
 /// once, never fatal.
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn send(x11: &crate::window::actions::x11::X11, window: u32) {
     if !x11.first_icon_request(window) {
         return;
@@ -90,6 +100,7 @@ pub fn send(x11: &crate::window::actions::x11::X11, window: u32) {
 
 /// The EWMH `_NET_WM_ICON` value: for each image its width, its height, then one
 /// `0xAARRGGBB` cardinal per pixel, row by row.
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
 pub fn net_wm_icon(images: &[IconImage]) -> Vec<u32> {
     let mut out = Vec::new();
     for image in images {
