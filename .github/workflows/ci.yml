@@ -158,7 +158,10 @@ jobs:
           echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
       # Pinned Noto faces (verified download, never committed); UI tests render with them.
       - run: cargo run --locked -p kinekino-cli --bin kinekino -- fonts fetch
-      - run: cargo nextest run --workspace --locked --profile ci
+      - run: >-
+          cargo nextest run --workspace --locked --profile ci
+          -E 'not (binary(whisper_cli) | binary(control_process_fixture) | binary(configured_process_fixture))'
+      - run: cargo test --locked -p kinekino-inference-local --test whisper_cli
       - run: cargo test --doc --workspace --locked
 
   test-arm:
@@ -183,7 +186,10 @@ jobs:
           bash .github/scripts/install-nextest.sh "$NEXTEST_VERSION" "$RUNNER_TEMP/nextest"
           echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
       - run: cargo run --locked -p kinekino-cli --bin kinekino -- fonts fetch
-      - run: cargo nextest run --workspace --locked --profile ci
+      - run: >-
+          cargo nextest run --workspace --locked --profile ci
+          -E 'not (binary(whisper_cli) | binary(control_process_fixture) | binary(configured_process_fixture))'
+      - run: cargo test --locked -p kinekino-inference-local --test whisper_cli
       - run: cargo test --doc --workspace --locked
 
   test-macos:
