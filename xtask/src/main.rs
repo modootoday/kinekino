@@ -5,6 +5,7 @@ mod demo_engine;
 mod deny_terms;
 mod install;
 mod package_check;
+mod package_deb;
 mod repo_hygiene;
 mod settings_drift;
 mod spec_check;
@@ -22,6 +23,7 @@ fn main() -> std::process::ExitCode {
         Some("clean-cache") => clean_cache::run(&args[1..]),
         Some("deny-terms") => deny_terms::run(&args[1..]),
         Some("package-check") => package_check::run(&args[1..]),
+        Some("package-deb") => package_deb::run(&args[1..]),
         Some("repo-hygiene") => repo_hygiene::run(&args[1..]),
         Some("settings-drift") => settings_drift::run(&args[1..]),
         Some("print-root") => match workspace::root() {
@@ -36,7 +38,7 @@ fn main() -> std::process::ExitCode {
         },
         _ => {
             eprintln!(
-                "usage: cargo xtask <lint-structure [--write-allowlist] | install [--from BINARY] [--bin-dir DIR] | spec-check [SPEC CHECK ARGS] | demo-browser [URL] | demo-engine <cef|chrome> [--hold] | clean-cache [--max-size 8G] [--target-dir DIR] [--dry-run] | deny-terms --range BASE..HEAD [--terms-file PATH] | package-check --target TRIPLE --archive PATH | repo-hygiene --repo OWNER/NAME [--days N] [--issue] | settings-drift --repo OWNER/NAME [--issue]>"
+                "usage: cargo xtask <lint-structure [--write-allowlist] | install [--from BINARY] [--bin-dir DIR] | spec-check [SPEC CHECK ARGS] | demo-browser [URL] | demo-engine <cef|chrome> [--hold] | clean-cache [--max-size 8G] [--target-dir DIR] [--dry-run] | deny-terms --range BASE..HEAD [--terms-file PATH] | package-check --target TRIPLE --archive PATH | package-deb --target TRIPLE --bin-dir DIR --out-dir DIR [--check] | repo-hygiene --repo OWNER/NAME [--days N] [--issue] | settings-drift --repo OWNER/NAME [--issue]>"
             );
             std::process::ExitCode::from(2)
         }

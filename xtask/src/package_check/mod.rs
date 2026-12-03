@@ -3,7 +3,7 @@
 //! check lists the finished archive and fails on a missing or an unexpected file, so the
 //! archive, the list and a later installable package cannot drift apart.
 mod archive;
-mod payload;
+pub(crate) mod payload;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

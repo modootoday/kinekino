@@ -103,11 +103,18 @@ jobs:
         run: |
           archive=$(bash .github/scripts/package.sh "${{ matrix.target }}" "target/${{ matrix.target }}/release" dist)
           cargo xtask package-check --target "${{ matrix.target }}" --archive "$archive"
+          case "${{ matrix.target }}" in
+            *-unknown-linux-gnu)
+              cargo xtask package-deb --target "${{ matrix.target }}" \
+                --bin-dir "target/${{ matrix.target }}/release" --out-dir dist --check
+              ;;
+          esac
       - name: Upload
         shell: bash
         run: |
           tag="${{ needs.draft.outputs.tag }}"
-          for f in dist/kinekino-*; do
+          for f in dist/kinekino-* dist/kinekino_*; do
+            [ -e "$f" ] || continue
             case "$f" in *.sha256) continue;; esac
             if gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx "$(basename "$f")"; then
               echo "skip: $(basename "$f") is already on $tag"
