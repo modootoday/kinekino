@@ -1,4 +1,8 @@
 //! Same product sources and common crates; no process or operation registration.
+#[ctor::ctor(unsafe)]
+fn install_os_policy() {
+    kinekino_platform::install();
+}
 #[path = "vad_parent_worker/child_configuration.rs"]
 mod child_configuration;
 #[path = "../src/infrastructure/immutable_storage_paths.rs"]

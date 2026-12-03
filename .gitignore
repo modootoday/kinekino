@@ -20,6 +20,9 @@
 !/.cargo/
 /.cargo/*
 !/.cargo/config.toml
+!/.config/
+/.config/*
+!/.config/nextest.toml
 !/src/
 !/src/**
 !/tests/

@@ -15,6 +15,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: "23 4 * * 0"
   workflow_dispatch:
     inputs:
       linux:
@@ -45,6 +47,8 @@ env:
   CARGO_TARGET_DIR: target
   CARGO_BUILD_JOBS: "4"
   SPECFOLD_VERSION: v0.5.1
+  NEXTEST_VERSION: "0.9.152"
+  PLAYPILOT_REV: e80e7a2c605849b2d3fa2aa126aa1004719dc40a
 
 jobs:
   lint:
@@ -84,13 +88,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustup show active-toolchain
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playpilot
+          key: playpilot-${{ runner.os }}-${{ env.PLAYPILOT_REV }}
       - name: Install playpilot (pinned commit)
-        run: >-
-          cargo install --locked --root "$RUNNER_TEMP/playpilot"
-          --git https://github.com/modootoday/playpilot
-          --rev e80e7a2c605849b2d3fa2aa126aa1004719dc40a playpilot
+        run: |
+          if [ ! -x "$RUNNER_TEMP/playpilot/bin/playpilot" ]; then
+            rustup toolchain install
+            cargo install --locked --root "$RUNNER_TEMP/playpilot" \
+              --git https://github.com/modootoday/playpilot \
+              --rev "$PLAYPILOT_REV" playpilot
+          fi
       - name: history-check
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -125,7 +134,8 @@ jobs:
       fail-fast: false
       matrix:
         # 26.04: playback needs mpv/libmpv 0.38 or later (24.04 ships 0.37).
-        os: [ubuntu-26.04, ubuntu-26.04-arm]
+        # Keep the single-element matrix so the required check name stays `test (ubuntu-26.04)`.
+        os: [ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -141,16 +151,46 @@ jobs:
       # Playback tests need mpv, libmpv and ffmpeg and fail (never skip) without them.
       # Runner-only system packages; nothing is bundled or committed (mpv-install guide).
       - name: Install mpv, libmpv and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mpv libmpv2 ffmpeg xvfb libfontconfig1-dev
+      - name: Install cargo-nextest (checksum-verified release)
         run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            brew install mpv ffmpeg
-            echo "KINEKINO_LIBMPV=$(brew --prefix mpv)/lib/libmpv.2.dylib" >> "$GITHUB_ENV"
-          else
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends mpv libmpv2 ffmpeg xvfb libfontconfig1-dev
-          fi
+          bash .github/scripts/install-nextest.sh "$NEXTEST_VERSION" "$RUNNER_TEMP/nextest"
+          echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
       # Pinned Noto faces (verified download, never committed); UI tests render with them.
       - run: cargo run --locked -p kinekino-cli --bin kinekino -- fonts fetch
-      - run: cargo test --workspace --locked --no-fail-fast
+      - run: >-
+          cargo nextest run --workspace --locked --profile ci
+          -E 'not binary(whisper_cli)'
+      - run: cargo test --locked -p kinekino-inference-local --test whisper_cli
+      - run: cargo test --doc --workspace --locked
+
+  test-arm:
+    # ARM64 Linux tests run on main pushes, weekly schedule, and manual dispatch (not on PRs).
+    if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.linux)
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: mkdir -p runtime/build-cache/tmp
+      - name: Install mpv, libmpv and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mpv libmpv2 ffmpeg xvfb libfontconfig1-dev
+      - name: Install cargo-nextest (checksum-verified release)
+        run: |
+          bash .github/scripts/install-nextest.sh "$NEXTEST_VERSION" "$RUNNER_TEMP/nextest"
+          echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
+      - run: cargo run --locked -p kinekino-cli --bin kinekino -- fonts fetch
+      - run: >-
+          cargo nextest run --workspace --locked --profile ci
+          -E 'not binary(whisper_cli)'
+      - run: cargo test --locked -p kinekino-inference-local --test whisper_cli
+      - run: cargo test --doc --workspace --locked
 
   test-macos:
     # Advisory: same steps as test; a failure is reported but does not fail the run.

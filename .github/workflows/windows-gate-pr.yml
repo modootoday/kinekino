@@ -1,0 +1,65 @@
+name: Windows gate (PR)
+
+# Advisory Windows compile check on pull requests that touch Windows gate crates
+# (.github/scripts/windows-gate.sh). Kept separate from ci.yml so ci.yml has no
+# paths filter (shared automation rules C3.3). Not a required check.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/scripts/windows-gate.sh
+      - .github/workflows/windows-gate-pr.yml
+      - crates/kinekino-core/**
+      - crates/kinekino-platform/**
+      - crates/kinekino-platform-windows/**
+      - crates/kinekino-process/**
+      - crates/kinekino-vad/**
+      - crates/kinekino-media-contracts/**
+      - crates/kinekino-jobs/**
+      - crates/kinekino-subtitles/**
+      - crates/kinekino-ui-plugins/**
+      - crates/kinekino-card-render/**
+      - crates/kinekino-inference/**
+      - crates/kinekino-inference-hf/**
+      - crates/kinekino-inference-local/**
+      - crates/kinekino-player/**
+      - crates/kinekino-host/**
+      - crates/kinekino-cli/**
+      - crates/kinekino-app/**
+      - crates/kinekino-settings-ui/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-gate-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_TARGET_DIR: target
+  CARGO_BUILD_JOBS: "4"
+
+jobs:
+  windows-gate:
+    name: Windows compile gate
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain from rust-toolchain.toml
+        shell: bash
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - shell: bash
+        run: mkdir -p runtime/build-cache/tmp
+      - name: clippy (Windows gate crates)
+        shell: bash
+        run: bash .github/scripts/windows-gate.sh

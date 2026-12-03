@@ -1,0 +1,13 @@
+# cargo-nextest configuration for CI and local runs.
+# Serializes headless Chrome launches in kinekino-browser::cdp_engine so parallel
+# browser startups do not contend and time out on hosted CI runners.
+[test-groups]
+cdp-engine = { max-threads = 1 }
+
+[profile.ci]
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 3 }
+
+[[profile.ci.overrides]]
+filter = 'package(kinekino-browser) and binary(cdp_engine)'
+test-group = 'cdp-engine'
