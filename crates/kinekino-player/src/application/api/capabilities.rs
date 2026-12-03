@@ -242,7 +242,9 @@ mod readme_drift_tests {
     #[test]
     fn readme_command_block_matches_capabilities() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md");
-        let readme = std::fs::read_to_string(path).expect("README.md");
+        let readme = std::fs::read_to_string(path)
+            .expect("README.md")
+            .replace("\r\n", "\n");
         let begin = "<!-- kinekino:commands:begin -->\n";
         let end = "<!-- kinekino:commands:end -->";
         let start = readme.find(begin).expect("begin marker") + begin.len();

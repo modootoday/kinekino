@@ -107,11 +107,14 @@ pub fn file_identity_128(file: &File) -> io::Result<FileIdentity128> {
     })
 }
 
-/// Absolute drive-letter path (`C:\...`); UNC and device paths are not local fixed volumes.
+/// Absolute drive-letter path (`C:\...` or `\\?\C:\...`); UNC and device paths are not local fixed volumes.
 pub fn is_local_fixed_path(path: &Path) -> bool {
     use std::path::{Component, Prefix};
     path.is_absolute()
-        && matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+        && matches!(
+            path.components().next(),
+            Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        )
 }
 
 /// `C:\..` as-is, `\\?\C:\..` without its verbatim prefix; UNC, device and relative paths fail.
@@ -165,7 +168,7 @@ pub fn symlink_dir(target: &Path, link: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod normalize_tests {
-    use super::normalize_local_path;
+    use super::{is_local_fixed_path, normalize_local_path};
     use std::path::{Path, PathBuf};
 
     #[test]
@@ -180,6 +183,20 @@ mod normalize_tests {
             "relative.exe",
         ] {
             assert_eq!(normalize_local_path(Path::new(value)), None);
+        }
+    }
+
+    #[test]
+    fn local_fixed_path_accepts_disk_and_verbatim_disk_and_rejects_unc_or_relative() {
+        assert!(is_local_fixed_path(Path::new(r"C:\dev\kinekino")));
+        assert!(is_local_fixed_path(Path::new(r"\\?\D:\dev\kinekino")));
+        for value in [
+            r"\\server\share\kinekino",
+            r"\\?\UNC\server\share\kinekino",
+            r"\\.\PhysicalDrive0",
+            "relative\\path",
+        ] {
+            assert!(!is_local_fixed_path(Path::new(value)), "{value}");
         }
     }
 }
