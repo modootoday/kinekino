@@ -3084,6 +3084,7 @@ dependencies = [
  "meari-shell",
  "png",
  "rfd 0.18.0",
+ "windows",
  "winit",
  "x11rb 0.14.0",
  "zbus",
