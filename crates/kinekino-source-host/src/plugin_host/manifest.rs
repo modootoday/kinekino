@@ -1,7 +1,7 @@
 use kinekino_core::source::{SOURCE_API, SourceCapability, SourceManifest};
 pub use kinekino_plugin_sdk::MANIFEST_FILE;
 use kinekino_plugin_sdk::Manifest;
-pub use kinekino_plugin_sdk::manifest::{Categories, DocumentSpec};
+pub use kinekino_plugin_sdk::manifest::{Categories, DocumentSpec, Signature};
 use std::path::{Path, PathBuf};
 
 /// A discovered plugin: its source manifest plus the executable to run.
@@ -12,6 +12,10 @@ pub struct PluginManifest {
     pub dir: PathBuf,
     /// Present when the plugin also serves the `document/1` page protocol.
     pub document: Option<DocumentSpec>,
+    /// Optional minisign key metadata declared by the manifest.
+    pub signature: Option<Signature>,
+    /// Optional lowercase hex SHA-256 digest of the executable.
+    pub entry_sha256: Option<String>,
 }
 
 fn capability(name: &str) -> Option<SourceCapability> {
@@ -45,6 +49,8 @@ impl PluginManifest {
             executable: dir.join(&raw.executable),
             dir: dir.to_path_buf(),
             document: raw.document,
+            signature: raw.signature,
+            entry_sha256: raw.entry_sha256,
         })
     }
 }

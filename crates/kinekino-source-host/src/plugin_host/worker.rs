@@ -146,8 +146,8 @@ impl PluginWorker {
 
     fn spawn_ready(&mut self) -> Result<(), SourceError> {
         let unavailable = |e: std::io::Error| SourceError::Unavailable(e.to_string());
-        let executable = self.plugin.executable.canonicalize().map_err(unavailable)?;
-        let cwd = self.plugin.dir.canonicalize().map_err(unavailable)?;
+        let verified =
+            super::integrity::verify_executable(&self.plugin).map_err(SourceError::Unavailable)?;
         let (stdout_reader, stdout_writer) = pipe().map_err(unavailable)?;
         let (stdin_reader, stdin_writer) = pipe().map_err(unavailable)?;
         let deadline = Deadline::new(Instant::now(), SPAWN_TOTAL, SPAWN_CLEANUP)
@@ -155,8 +155,8 @@ impl PluginWorker {
         let family = process()
             .spawn(
                 SpawnRequest {
-                    executable,
-                    cwd,
+                    executable: verified.executable,
+                    cwd: verified.cwd,
                     arguments: Vec::new(),
                     environment: None,
                     stdin: Some(super::stdio::file_from_pipe_reader(stdin_reader)),

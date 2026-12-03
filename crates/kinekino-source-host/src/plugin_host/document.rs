@@ -1,14 +1,18 @@
 use super::document_wire::{DOCUMENT_PROTOCOL, DocRequest, DocResponse, PROTOCOL_FIELD};
-use super::{DocumentSpec, PluginManifest};
+use super::{DocumentSpec, PluginManifest, integrity, stdio};
+use kinekino_core::platform::process::{Deadline, SpawnRequest};
 use kinekino_core::source::document::{
     CatalogError, CatalogFetchPort, CatalogPage, Category, EpisodeDocumentData, ErrorKind,
     LocationRules, PageLocation, Provenance, RawDocument, ResourceKind,
 };
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Command, Stdio};
+use kinekino_process::infrastructure::os_policy::process;
+use std::io::{BufRead, BufReader, Read, Write, pipe};
+use std::time::{Duration, Instant};
 
 /// Raw pages are bounded by the plugin; JSON byte arrays expand them, so allow headroom.
 const MAX_REPLY_BYTES: u64 = 64 * 1024 * 1024;
+const DOC_CALL_TOTAL: Duration = Duration::from_secs(60);
+const DOC_CALL_CLEANUP: Duration = Duration::from_secs(5);
 
 /// Location rules taken from a plugin manifest's `document` section.
 pub struct DocumentRules(DocumentSpec);
@@ -43,7 +47,7 @@ impl LocationRules for DocumentRules {
     }
 }
 
-/// `document/1` client: one plugin process per call.
+/// `document/1` client: one owned plugin process per call via `OsPolicy::process()`.
 pub struct DocumentPlugin {
     plugin: PluginManifest,
     revision: String,
@@ -77,24 +81,41 @@ impl DocumentPlugin {
     }
 
     fn call(&self, request: &DocRequest) -> Result<DocResponse, CatalogError> {
+        let verified = integrity::verify_executable(&self.plugin).map_err(transport)?;
         let mut value = serde_json::to_value(request).map_err(transport)?;
         value[PROTOCOL_FIELD] = DOCUMENT_PROTOCOL.into();
-        let mut child = Command::new(&self.plugin.executable)
-            .current_dir(&self.plugin.dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(transport)?;
+        let (stdout_reader, stdout_writer) = pipe().map_err(transport)?;
+        let (stdin_reader, stdin_writer) = pipe().map_err(transport)?;
+        let deadline =
+            Deadline::new(Instant::now(), DOC_CALL_TOTAL, DOC_CALL_CLEANUP).map_err(transport)?;
+        let mut family = process()
+            .spawn(
+                SpawnRequest {
+                    executable: verified.executable,
+                    cwd: verified.cwd,
+                    arguments: Vec::new(),
+                    environment: None,
+                    stdin: Some(stdio::file_from_pipe_reader(stdin_reader)),
+                    stdout: stdio::file_from_pipe_writer(stdout_writer),
+                    stderr: stdio::null_sink().map_err(transport)?,
+                    deadline,
+                    source: None,
+                    fault: None,
+                    // Unsandboxed until the OS sandbox adapters land (ADR 20261109051610).
+                    sandbox: None,
+                },
+                None,
+            )
+            .map_err(|failure| transport(format!("spawn: {}", failure.error)))?;
         {
-            let mut stdin = child.stdin.take().ok_or_else(|| transport("stdin"))?;
+            let mut stdin = stdio::file_from_pipe_writer(stdin_writer);
             writeln!(stdin, "{value}").map_err(transport)?;
         }
-        let stdout = child.stdout.take().ok_or_else(|| transport("stdout"))?;
+        let stdout = stdio::file_from_pipe_reader(stdout_reader);
         let mut reply = String::new();
         let read = BufReader::new(stdout.take(MAX_REPLY_BYTES)).read_line(&mut reply);
-        let _ = child.kill();
-        let _ = child.wait();
+        let _ = family.terminate_owned_family();
+        let _ = family.poll_child();
         read.map_err(transport)?;
         match serde_json::from_str(reply.trim()).map_err(transport)? {
             DocResponse::Error(e) => Err(e),
