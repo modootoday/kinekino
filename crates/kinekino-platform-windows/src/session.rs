@@ -8,9 +8,8 @@ pub fn target() -> TargetPlatform {
     TargetPlatform::with_display(OsId::Windows, DisplayServer::Win32)
 }
 
-/// Process-lifetime store, as on Unix. The Credential Manager adapter is not written yet, so
-/// `kinekino_platform::credential::open_os_store` reports `Unavailable` and the product falls
-/// back here with the reason shown.
+/// Process-lifetime store, as on Unix. Used when `KINEKINO_CREDENTIALS=session` or when
+/// `kinekino_platform::credential::open_os_store` reports `Unavailable`.
 #[derive(Debug, Default)]
 pub struct SessionCredentialStore {
     entries: HashMap<(String, String), Secret>,
