@@ -1,0 +1,103 @@
+name: Dependabot auto-merge
+
+# Enables GitHub auto-merge (merge commit) for safe Dependabot pull requests without
+# using `pull_request_target` (shared automation rules C4.4, adr:kinekino/20261203145919).
+#
+# Triggered after `Public surface` succeeds (~20s) while `test (ubuntu-26.04)` is still
+# running (~8m), so `gh pr merge --auto --merge` is accepted before the PR becomes CLEAN.
+# Never checks out PR code; inspects PR metadata and changed paths only via GitHub API.
+on:
+  workflow_run:
+    workflows: ["Public surface"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  enable-auto-merge:
+    name: Enable Dependabot auto-merge
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Inspect PR and enable auto-merge when within safe bounds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          pr_json="$(gh pr list --repo "$GH_REPO" --state open --head "$HEAD_BRANCH" \
+            --json number,headRefOid,isDraft,autoMergeRequest,labels,title)"
+          pr_number="$(printf '%s' "$pr_json" | jq -r '.[0].number // empty')"
+          if [ -z "$pr_number" ]; then
+            echo "No open PR for branch $HEAD_BRANCH; skipping."
+            exit 0
+          fi
+          pr_sha="$(printf '%s' "$pr_json" | jq -r '.[0].headRefOid')"
+          if [ "$pr_sha" != "$HEAD_SHA" ]; then
+            echo "PR #$pr_number head moved ($pr_sha != $HEAD_SHA); skipping stale run."
+            exit 0
+          fi
+          if [ "$(printf '%s' "$pr_json" | jq -r '.[0].isDraft')" = "true" ]; then
+            echo "PR #$pr_number is a draft; skipping."
+            exit 0
+          fi
+          if [ "$(printf '%s' "$pr_json" | jq -r '.[0].autoMergeRequest != null')" = "true" ]; then
+            echo "PR #$pr_number already has auto-merge enabled."
+            exit 0
+          fi
+          if printf '%s' "$pr_json" | jq -e '.[0].labels[]?.name == "needs-human"' >/dev/null; then
+            echo "PR #$pr_number is labelled needs-human; skipping."
+            exit 0
+          fi
+
+          # Inspect changed files and patches via API without checking out PR code.
+          files_json="$(gh api --paginate "repos/$GH_REPO/pulls/$pr_number/files")"
+          blocked_path="$(printf '%s' "$files_json" | jq -r '
+            .[].filename | select(
+              startswith(".github/rulesets/") or
+              startswith(".github/settings/") or
+              . == ".github/labels.json" or
+              . == ".spec/sot/shared-automation-rules.sot.md" or
+              . == ".github/workflows/dependabot-auto-merge.yml"
+            )' | head -1)"
+          if [ -n "$blocked_path" ]; then
+            echo "PR #$pr_number touches human-gated path ($blocked_path); skipping auto-merge."
+            exit 0
+          fi
+
+          # Reject Cargo.toml edits that cross an exact (=) version pin.
+          pinned_pin_change="$(printf '%s' "$files_json" | jq -r '
+            .[] | select(.filename | endswith("Cargo.toml")) | .patch // ""' \
+            | grep -E '^[+-].*"=[0-9]' || true)"
+          if [ -n "$pinned_pin_change" ]; then
+            echo "PR #$pr_number modifies an exact (=) Cargo version pin; marking needs-human."
+            gh pr edit "$pr_number" --repo "$GH_REPO" --add-label needs-human
+            exit 0
+          fi
+
+          # Reject major updates declared in the Dependabot PR body.
+          pr_body="$(gh pr view "$pr_number" --repo "$GH_REPO" --json body --jq .body)"
+          if printf '%s' "$pr_body" | grep -q 'semver-major'; then
+            echo "PR #$pr_number includes a semver-major update; marking needs-human."
+            gh pr edit "$pr_number" --repo "$GH_REPO" --add-label needs-human
+            exit 0
+          fi
+
+          echo "Enabling auto-merge (merge commit) on PR #$pr_number."
+          if ! gh pr merge "$pr_number" --repo "$GH_REPO" --auto --merge; then
+            echo "Auto-merge could not be enabled (PR may already be CLEAN or blocked)."
+          fi
