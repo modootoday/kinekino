@@ -160,7 +160,7 @@ jobs:
       - run: cargo run --locked -p kinekino-cli --bin kinekino -- fonts fetch
       - run: >-
           cargo nextest run --workspace --locked --profile ci
-          -E 'not (binary(whisper_cli) | binary(control_process_fixture) | binary(configured_process_fixture))'
+          -E 'not binary(whisper_cli)'
       - run: cargo test --locked -p kinekino-inference-local --test whisper_cli
       - run: cargo test --doc --workspace --locked
 
@@ -188,7 +188,7 @@ jobs:
       - run: cargo run --locked -p kinekino-cli --bin kinekino -- fonts fetch
       - run: >-
           cargo nextest run --workspace --locked --profile ci
-          -E 'not (binary(whisper_cli) | binary(control_process_fixture) | binary(configured_process_fixture))'
+          -E 'not binary(whisper_cli)'
       - run: cargo test --locked -p kinekino-inference-local --test whisper_cli
       - run: cargo test --doc --workspace --locked
 
