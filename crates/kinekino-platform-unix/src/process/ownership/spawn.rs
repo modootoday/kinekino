@@ -125,9 +125,17 @@ pub(super) fn spawn(
         fault,
         sandbox,
     } = request;
-    if let Err(e) = refuse_unenforced_sandbox(sandbox.as_ref(), &super::CAPABILITIES) {
+    let caps = super::runtime_capabilities();
+    if let Err(e) = refuse_unenforced_sandbox(sandbox.as_ref(), &caps) {
         return Err(before("sandbox", e));
     }
+    let prepared_sandbox = match sandbox.as_ref() {
+        Some(policy) => match super::sandbox::prepare(policy) {
+            Ok(sb) => Some(sb),
+            Err(e) => return Err(before("sandbox", e)),
+        },
+        None => None,
+    };
     let created = (|| -> io::Result<_> {
         remaining(deadline)?;
         if !executable.is_absolute() || !cwd.is_absolute() {
@@ -145,7 +153,11 @@ pub(super) fn spawn(
         }
         let mut command = Command::new(&executable);
         command.args(&arguments).current_dir(&cwd);
-        if let Some(values) = &environment {
+        let explicit_env = sandbox
+            .as_ref()
+            .map(|p| &p.environment)
+            .or(environment.as_ref());
+        if let Some(values) = explicit_env {
             command.env_clear();
             for (key, value) in values {
                 if key.is_empty() || !key.is_ascii() || key.contains(['=', '\0']) {
@@ -187,6 +199,12 @@ pub(super) fn spawn(
         let parent = unsafe { libc::getpid() };
         let memory = budget.map(|budget| budget.max_committed_bytes as libc::rlim_t);
         let affinity = budget.map(|budget| budget.affinity_mask);
+        #[cfg(target_os = "linux")]
+        let sandbox_args = prepared_sandbox
+            .as_ref()
+            .map(|sb| (sb.ruleset_fd(), sb.filter_ptr() as usize, sb.filter_len()));
+        #[cfg(not(target_os = "linux"))]
+        let _keep_sandbox = &prepared_sandbox;
         // SAFETY: the hook only issues async-signal-safe syscalls and allocates nothing.
         unsafe {
             command.pre_exec(move || {
@@ -232,11 +250,20 @@ pub(super) fn spawn(
                         return Err(io::Error::last_os_error());
                     }
                 }
+                #[cfg(target_os = "linux")]
+                if let Some((ruleset_fd, filter_addr, filter_len)) = sandbox_args {
+                    super::sandbox::apply_in_child(
+                        ruleset_fd,
+                        filter_addr as *const _,
+                        filter_len,
+                    )?;
+                }
                 Ok(())
             });
         }
         remaining(deadline)?;
         let mut child = command.spawn()?;
+        drop(prepared_sandbox);
         let input = if piped_stdin {
             child.stdin.take()
         } else {
