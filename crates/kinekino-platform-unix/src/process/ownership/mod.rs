@@ -5,6 +5,7 @@
 mod family;
 pub(crate) use family::stat_field;
 mod pipe;
+mod sandbox;
 mod spawn;
 
 use kinekino_core::platform::process::{
@@ -13,7 +14,7 @@ use kinekino_core::platform::process::{
 };
 use std::{fs::File, io, sync::Arc};
 
-/// What a POSIX process group really guarantees (descendants may `setsid` away).
+/// What a POSIX process group guarantees before runtime sandbox probing.
 pub const CAPABILITIES: ProcessCapabilities = ProcessCapabilities {
     family_containment: Enforcement::Advisory,
     family_termination: Enforcement::Advisory,
@@ -30,11 +31,21 @@ pub const CAPABILITIES: ProcessCapabilities = ProcessCapabilities {
     },
     family_memory_peaks: Enforcement::Advisory,
     exact_family_count: false,
-    // Sandbox adapters are later slices (ADR 20261109051610); until then nothing is enforced.
     sandbox_file_access: Enforcement::Unsupported,
     sandbox_network: Enforcement::Unsupported,
     sandbox_system_calls: Enforcement::Unsupported,
 };
+
+/// Runtime capabilities including kernel-probed Linux Landlock and seccomp guarantees.
+pub(super) fn runtime_capabilities() -> ProcessCapabilities {
+    let sb = sandbox::capabilities();
+    ProcessCapabilities {
+        sandbox_file_access: sb.file_access,
+        sandbox_network: sb.network,
+        sandbox_system_calls: sb.system_calls,
+        ..CAPABILITIES
+    }
+}
 
 /// True when this process sits in a cgroup v2 hierarchy whose `cgroup.subtree_control` it may
 /// write (delegation). Reported for diagnostics; enforcement through it is a later step.
@@ -72,7 +83,7 @@ impl PreparedFamily for UnixPrepared {
 
 impl ProcessOwnership for UnixOwnership {
     fn capabilities(&self) -> ProcessCapabilities {
-        CAPABILITIES
+        runtime_capabilities()
     }
     fn current_affinity(&self) -> io::Result<Option<usize>> {
         spawn::available_affinity()

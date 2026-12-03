@@ -58,33 +58,81 @@ fn capability_table_is_honest_for_this_os() {
         Enforcement::Unsupported
     };
     assert_eq!(caps.cleanup_on_owner_death, expected);
-    // No sandbox adapter yet (ADR 20261109051610): every guarantee is reported unsupported.
-    assert_eq!(caps.sandbox_file_access, Enforcement::Unsupported);
-    assert_eq!(caps.sandbox_network, Enforcement::Unsupported);
-    assert_eq!(caps.sandbox_system_calls, Enforcement::Unsupported);
+    if !cfg!(target_os = "linux") {
+        assert_eq!(caps.sandbox_file_access, Enforcement::Unsupported);
+        assert_eq!(caps.sandbox_network, Enforcement::Unsupported);
+        assert_eq!(caps.sandbox_system_calls, Enforcement::Unsupported);
+    } else {
+        let probed = super::sandbox::capabilities();
+        assert_eq!(caps.sandbox_file_access, probed.file_access);
+        assert_eq!(caps.sandbox_network, probed.network);
+        assert_eq!(caps.sandbox_system_calls, probed.system_calls);
+    }
 }
 
 #[test]
-fn sandboxed_spawn_is_refused_before_anything_starts() {
+fn sandboxed_spawn_enforces_policy_or_refuses_without_fallback() {
     use kinekino_core::platform::process::{SandboxNetwork, SandboxPolicy};
+    let caps = UnixOwnership.capabilities();
     let root = root("sandbox");
-    let marker = root.join("ran");
-    let mut req = request(&format!("touch '{}'", marker.display()), &root);
-    req.sandbox = Some(SandboxPolicy {
-        read_only: vec![root.clone()],
-        scratch: None,
-        network: SandboxNetwork::None,
-        environment: Default::default(),
-    });
-    let failure = match UnixOwnership.spawn(req, None) {
-        Ok(_) => panic!("an unenforced sandbox must not spawn"),
-        Err(f) => f,
+    let allowed = root.join("allowed");
+    let scratch = root.join("scratch");
+    let forbidden = root.join("forbidden");
+    std::fs::create_dir_all(&allowed).unwrap();
+    std::fs::create_dir_all(&scratch).unwrap();
+    std::fs::create_dir_all(&forbidden).unwrap();
+    std::fs::write(allowed.join("ok.txt"), "allowed-ok").unwrap();
+    std::fs::write(forbidden.join("secret.txt"), "top-secret").unwrap();
+
+    let mut environment = std::collections::BTreeMap::new();
+    environment.insert("PATH".into(), "/usr/bin:/bin".into());
+    let policy = SandboxPolicy {
+        read_only: vec![allowed.clone()],
+        scratch: Some(scratch.clone()),
+        network: SandboxNetwork::Any,
+        environment,
     };
-    assert_eq!(failure.stage, "sandbox");
-    assert_eq!(failure.error.kind(), std::io::ErrorKind::Unsupported);
-    assert!(failure.owner.is_none());
-    thread::sleep(Duration::from_millis(100));
-    assert!(!marker.exists(), "the child must not have run");
+
+    if caps.sandbox_file_access != Enforcement::Enforced
+        || caps.sandbox_system_calls != Enforcement::Enforced
+    {
+        let marker = scratch.join("ran");
+        let mut req = request(&format!("touch '{}'", marker.display()), &allowed);
+        req.sandbox = Some(policy);
+        let failure = match UnixOwnership.spawn(req, None) {
+            Ok(_) => panic!("an unenforced sandbox must not spawn"),
+            Err(f) => f,
+        };
+        assert_eq!(failure.stage, "sandbox");
+        assert_eq!(failure.error.kind(), std::io::ErrorKind::Unsupported);
+        assert!(failure.owner.is_none());
+        thread::sleep(Duration::from_millis(100));
+        assert!(!marker.exists(), "the child must not have run");
+    } else {
+        // Kernel supports Landlock + seccomp: verify allowed read/write succeeds and
+        // reading outside the policy is denied by the kernel.
+        let script = format!(
+            "cat '{a}' > '{s}/copied.txt' && (cat '{f}' >/dev/null 2>&1 && echo LEAKED || echo DENIED)",
+            a = allowed.join("ok.txt").display(),
+            s = scratch.display(),
+            f = forbidden.join("secret.txt").display(),
+        );
+        let mut req = request(&script, &allowed);
+        req.sandbox = Some(policy);
+        let mut family = UnixOwnership
+            .spawn(req, None)
+            .map_err(|f| format!("{}: {}", f.stage, f.error))
+            .unwrap();
+        assert_eq!(wait_empty(family.as_mut()), FamilyObservation::Empty);
+        let copied = std::fs::read_to_string(scratch.join("copied.txt")).unwrap();
+        assert_eq!(copied, "allowed-ok");
+        let stdout = std::fs::read_to_string(allowed.join("out")).unwrap();
+        assert_eq!(
+            stdout.trim(),
+            "DENIED",
+            "sandboxed child read forbidden file"
+        );
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 
