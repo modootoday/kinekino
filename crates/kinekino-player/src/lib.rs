@@ -19,5 +19,6 @@ mod test_support;
 #[cfg(test)]
 #[ctor::ctor(unsafe)]
 fn install_fixture_rules() {
+    kinekino_platform::install();
     kinekino_source_host::plugin_host::install_fixture_rules();
 }

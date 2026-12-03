@@ -1,5 +1,9 @@
 //! Compiles the exact concrete product adapters as siblings, just like the
 //! existing Media product_guards target. This does not install the operation.
+#[ctor::ctor(unsafe)]
+fn install_os_policy() {
+    kinekino_platform::install();
+}
 #[path = "support/cli_exe.rs"]
 mod cli_exe;
 mod application {
