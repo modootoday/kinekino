@@ -73,7 +73,6 @@ pub fn is_option(flag: &str) -> bool {
 pub fn configured(args: &[String]) -> Result<Option<FfmpegFrameCapture>, ApiError> {
     match options(args)? {
         None => Ok(None),
-        #[cfg(windows)]
         Some([ffmpeg, ffmpeg_sha, ffprobe, ffprobe_sha]) => FfmpegFrameCapture::pinned(
             std::path::Path::new(ffmpeg),
             ffmpeg_sha,
@@ -81,10 +80,5 @@ pub fn configured(args: &[String]) -> Result<Option<FfmpegFrameCapture>, ApiErro
             ffprobe_sha,
         )
         .map(Some),
-        #[cfg(not(windows))]
-        Some(_) => Err(ApiError::new(
-            ErrorCode::Unsupported,
-            "Pinned frame tools are not implemented on this target",
-        )),
     }
 }
