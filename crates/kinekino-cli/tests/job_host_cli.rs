@@ -94,3 +94,118 @@ fn serve_jobs_runs_subtitle_job_and_stops_on_stdin_eof() {
     assert_eq!(list["data"]["jobs"][0]["job_id"], job_id.as_str(), "{list}");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+fn sha256_hex(path: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(path).unwrap();
+    let digest = Sha256::digest(&bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
+}
+
+#[test]
+fn serve_execution_emits_ready_serves_capabilities_and_stops_on_stdin_eof() {
+    let base = std::env::temp_dir().join(format!("kk-exec-host-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let tool = base.join(format!("tool{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(env!("CARGO_BIN_EXE_kinekino"), &tool).unwrap();
+    let tool_sha = sha256_hex(&tool);
+    let tool_arg = tool.to_str().unwrap();
+
+    let mut host = bin()
+        .args([
+            "--serve-execution",
+            "--frame-ffmpeg",
+            tool_arg,
+            "--frame-ffmpeg-sha256",
+            &tool_sha,
+            "--frame-ffprobe",
+            tool_arg,
+            "--frame-ffprobe-sha256",
+            &tool_sha,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut lines = BufReader::new(host.stdout.take().unwrap()).lines();
+    let ready_line = match lines.next() {
+        Some(Ok(line)) => line,
+        other => {
+            let mut err = String::new();
+            let _ = std::io::Read::read_to_string(&mut host.stderr.take().unwrap(), &mut err);
+            let status = host.wait().unwrap();
+            panic!("execution host did not emit ready ({other:?}); status={status}; stderr={err}");
+        }
+    };
+    let ready: Value = serde_json::from_str(&ready_line).unwrap();
+    assert_eq!(ready["host"], "execution", "{ready}");
+    assert_eq!(ready["automatic_retry"], false);
+    assert_eq!(ready["quality_approved"], false);
+    let endpoint = ready["endpoint"].as_str().unwrap().to_owned();
+    assert!(!endpoint.is_empty());
+
+    let caps = call(
+        &["--endpoint", &endpoint],
+        &json!({"command":"capabilities","context":{"api_version":"1","request_id":"exec-caps"},"payload":{}}),
+    );
+    assert_eq!(caps["ok"], true, "{caps}");
+    assert_eq!(caps["data"]["host_protocol"], "execution-host/1", "{caps}");
+
+    let list = call(
+        &["--endpoint", &endpoint],
+        &json!({"command":"execution.list","context":{"api_version":"1","request_id":"exec-list"},"payload":{}}),
+    );
+    assert_eq!(list["ok"], true, "{list}");
+
+    drop(host.stdin.take());
+    let status = host.wait().unwrap();
+    assert!(status.success(), "execution host exited with {status}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn serve_execution_rejects_unpinned_startup_with_structured_error() {
+    let output = bin().args(["--serve-execution"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let response: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(response["ok"], false, "{response}");
+    assert_eq!(response["error"]["code"], "invalid_argument", "{response}");
+}
+
+#[test]
+fn serve_review_rejects_missing_or_tampered_config_with_structured_error() {
+    let output = bin().args(["--serve-review"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["ok"], false, "{response}");
+    assert_eq!(response["error"]["code"], "invalid_argument", "{response}");
+
+    let base = std::env::temp_dir().join(format!("kk-review-host-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let cfg = base.join("review.json");
+    std::fs::write(&cfg, "{}").unwrap();
+    let wrong_sha = "0".repeat(64);
+    let output = bin()
+        .args([
+            "--serve-review",
+            "--review-host-config",
+            cfg.to_str().unwrap(),
+            "--review-host-config-sha256",
+            &wrong_sha,
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["ok"], false, "{response}");
+    let _ = std::fs::remove_dir_all(&base);
+}

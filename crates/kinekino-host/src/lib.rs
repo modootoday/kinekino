@@ -5,7 +5,6 @@
     not(windows),
     allow(dead_code, unused_imports, unused_variables, unreachable_code)
 )]
-#[cfg(windows)]
 #[path = "execution_host.rs"]
 mod execution_host;
 #[path = "frame_tools.rs"]
@@ -23,7 +22,6 @@ mod playback_host;
 #[cfg(windows)]
 #[path = "provider_host.rs"]
 mod provider_host;
-#[cfg(windows)]
 #[path = "review_host.rs"]
 mod review_host;
 #[path = "runner.rs"]

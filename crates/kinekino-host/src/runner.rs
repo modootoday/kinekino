@@ -115,28 +115,14 @@ pub fn run() -> u8 {
             .iter()
             .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
     {
-        #[cfg(windows)]
-        {
-            return crate::execution_host::run(&args);
-        }
-        #[cfg(not(windows))]
-        {
-            return 3;
-        }
+        return crate::execution_host::run(&args);
     }
     if args.iter().any(|arg| arg == "--serve-review")
         && !args
             .iter()
             .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
     {
-        #[cfg(windows)]
-        {
-            return crate::review_host::run(&args);
-        }
-        #[cfg(not(windows))]
-        {
-            return 3;
-        }
+        return crate::review_host::run(&args);
     }
     if args.iter().any(|arg| arg == "--serve-playback")
         && !args
@@ -931,7 +917,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    #[cfg(windows)]
     #[test]
     fn host_failure_wrapper_preserves_response_and_adds_only_original_transport_view() {
         use kinekino_player::infrastructure::local_host::{LocalHostShutdownStatus, WorkerJoin};
@@ -975,7 +960,6 @@ mod tests {
         );
     }
 
-    #[cfg(windows)]
     #[test]
     fn broken_serialization_diagnostic_preserves_original_failure_and_exit_code() {
         struct Broken {
