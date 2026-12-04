@@ -1,6 +1,11 @@
 //! Pre-spawn plugin executable integrity verification (ADR 20261109051610 decision 6).
-//! Checks directory containment, optional `entry_sha256` digest, and detached signature
-//! presence before any plugin process is spawned.
+//! Checks directory containment, optional `entry_sha256` digest, and cryptographic Ed25519
+//! minisign detached signatures against a trusted key store before any plugin process spawns.
+mod blake2b;
+mod minisign;
+
+pub use minisign::{TrustedKeyStore, TrustedPublicKey, default_keys_dir, verify_minisign};
+
 use super::PluginManifest;
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -14,9 +19,20 @@ pub struct VerifiedExecutable {
     pub cwd: PathBuf,
 }
 
-/// Verifies that `plugin.executable` stays inside `plugin.dir`, matches `entry_sha256`
-/// when declared, and has a non-empty detached `.minisig` file when `signature` is declared.
+/// Verifies `plugin.executable` using the default trusted key store
+/// (`KINEKINO_PLUGIN_KEYS_DIR` or `<plugin_dir>/../trusted-keys`).
 pub fn verify_executable(plugin: &PluginManifest) -> Result<VerifiedExecutable, String> {
+    let keys = TrustedKeyStore::load_default_for_plugin(&plugin.dir)?;
+    verify_executable_with_keys(plugin, &keys)
+}
+
+/// Verifies that `plugin.executable` stays inside `plugin.dir`, matches `entry_sha256`
+/// when declared, and passes cryptographic Ed25519 minisign verification against `keys`
+/// when `signature` is declared.
+pub fn verify_executable_with_keys(
+    plugin: &PluginManifest,
+    keys: &TrustedKeyStore,
+) -> Result<VerifiedExecutable, String> {
     let cwd = plugin
         .dir
         .canonicalize()
@@ -73,6 +89,12 @@ pub fn verify_executable(plugin: &PluginManifest) -> Result<VerifiedExecutable, 
                 plugin.source.id, sig.key_id
             ));
         }
+        let sig_text = std::fs::read_to_string(&sig_canon)
+            .map_err(|e| format!("plugin {}: read signature: {e}", plugin.source.id))?;
+        let exe_bytes = std::fs::read(&executable)
+            .map_err(|e| format!("plugin {}: read executable: {e}", plugin.source.id))?;
+        verify_minisign(&exe_bytes, &sig_text, &sig.key_id, keys)
+            .map_err(|e| format!("plugin {}: {e}", plugin.source.id))?;
     }
     Ok(VerifiedExecutable { executable, cwd })
 }
@@ -101,7 +123,11 @@ fn sha256_hex(path: &Path) -> std::io::Result<String> {
 mod tests {
     use super::*;
     use crate::plugin_host::worker::PluginWorker;
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD as BASE64;
     use kinekino_core::source::SourceCapability;
+    use ring::rand::SystemRandom;
+    use ring::signature::{Ed25519KeyPair, KeyPair};
     use std::time::Duration;
 
     fn temp_dir(tag: &str) -> PathBuf {
@@ -115,6 +141,56 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    fn make_keypair(key_id_bytes: [u8; 8]) -> (Ed25519KeyPair, TrustedPublicKey) {
+        let rng = SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let kp = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let mut pub_bytes = [0u8; 32];
+        pub_bytes.copy_from_slice(kp.public_key().as_ref());
+        let mut key_id = String::with_capacity(16);
+        for b in key_id_bytes {
+            use std::fmt::Write as _;
+            let _ = write!(&mut key_id, "{b:02x}");
+        }
+        (
+            kp,
+            TrustedPublicKey {
+                key_id,
+                public_key: pub_bytes,
+            },
+        )
+    }
+
+    fn sign_minisig(
+        kp: &Ed25519KeyPair,
+        key_id_bytes: [u8; 8],
+        data: &[u8],
+        prehashed: bool,
+        trusted_comment: &str,
+    ) -> String {
+        let (alg, sig) = if prehashed {
+            let digest = blake2b::digest_512(data);
+            (*b"ED", kp.sign(&digest))
+        } else {
+            (*b"Ed", kp.sign(data))
+        };
+        let mut blob = [0u8; 74];
+        blob[0..2].copy_from_slice(&alg);
+        blob[2..10].copy_from_slice(&key_id_bytes);
+        blob[10..74].copy_from_slice(sig.as_ref());
+
+        let mut global_msg = Vec::with_capacity(64 + trusted_comment.len());
+        global_msg.extend_from_slice(sig.as_ref());
+        global_msg.extend_from_slice(trusted_comment.as_bytes());
+        let global_sig = kp.sign(&global_msg);
+
+        format!(
+            "untrusted comment: test signature\n{}\ntrusted comment: {trusted_comment}\n{}\n",
+            BASE64.encode(blob),
+            BASE64.encode(global_sig.as_ref())
+        )
     }
 
     #[test]
@@ -163,18 +239,65 @@ mod tests {
     }
 
     #[test]
-    fn rejects_missing_detached_signature_when_declared() {
-        let dir = temp_dir("sig");
-        let exe = dir.join("plugin.bin");
-        std::fs::write(&exe, b"signed-plugin").unwrap();
-        let json = r#"{"id":"com.example.sig","version":"1","api":"source/1","capabilities":["browse"],"executable":"plugin.bin","signature":{"key_id":"0123456789abcdef"}}"#;
-        let manifest = PluginManifest::parse(&dir, json).unwrap();
-        let err = verify_executable(&manifest).unwrap_err();
+    fn verifies_ed25519_pure_and_prehashed_minisig_and_rejects_tampering_or_untrusted_key() {
+        let root = temp_dir("minisig");
+        let plugin_dir = root.join("com.example.sig");
+        let keys_dir = root.join("trusted-keys");
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        std::fs::create_dir_all(&keys_dir).unwrap();
+
+        let exe = plugin_dir.join("plugin.bin");
+        let payload = b"signed-plugin-binary-contents";
+        std::fs::write(&exe, payload).unwrap();
+
+        let key_id_bytes = [0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef];
+        let (kp, pubkey) = make_keypair(key_id_bytes);
+        let manifest_json = format!(
+            r#"{{"id":"com.example.sig","version":"1","api":"source/1","capabilities":["browse"],"executable":"plugin.bin","signature":{{"key_id":"{}"}}}}"#,
+            pubkey.key_id
+        );
+        let manifest = PluginManifest::parse(&plugin_dir, &manifest_json).unwrap();
+
+        // Missing .minisig is rejected.
+        let err = verify_executable_with_keys(&manifest, &TrustedKeyStore::new()).unwrap_err();
         assert!(err.contains("missing detached signature"), "{err}");
 
-        std::fs::write(dir.join("plugin.bin.minisig"), b"untrusted comment: test\n").unwrap();
-        assert!(verify_executable(&manifest).is_ok());
+        // Valid prehashed (`ED`) signature fails when key is not in store.
+        let sig_pre = sign_minisig(&kp, key_id_bytes, payload, true, "release v1");
+        std::fs::write(plugin_dir.join("plugin.bin.minisig"), &sig_pre).unwrap();
+        let err = verify_executable_with_keys(&manifest, &TrustedKeyStore::new()).unwrap_err();
+        assert!(err.contains("untrusted signing key"), "{err}");
 
-        let _ = std::fs::remove_dir_all(&dir);
+        // Loading the `.pub` file from `<root>/trusted-keys` allows verification to pass.
+        std::fs::write(
+            keys_dir.join("publisher.pub"),
+            pubkey.to_minisign_pub("test publisher").unwrap(),
+        )
+        .unwrap();
+        let store = TrustedKeyStore::load_dir(&keys_dir).unwrap();
+        assert_eq!(store.len(), 1);
+        assert!(verify_executable_with_keys(&manifest, &store).is_ok());
+
+        // Pure (`Ed`) signature also verifies cleanly.
+        let sig_pure = sign_minisig(&kp, key_id_bytes, payload, false, "pure ed25519");
+        std::fs::write(plugin_dir.join("plugin.bin.minisig"), &sig_pure).unwrap();
+        assert!(verify_executable_with_keys(&manifest, &store).is_ok());
+
+        // Tampering with the trusted comment fails the global signature check.
+        let tampered_comment = sig_pure.replace("pure ed25519", "tampered comment");
+        std::fs::write(plugin_dir.join("plugin.bin.minisig"), &tampered_comment).unwrap();
+        let err = verify_executable_with_keys(&manifest, &store).unwrap_err();
+        assert!(
+            err.contains("global signature verification failed"),
+            "{err}"
+        );
+
+        // Restoring signature and tampering with executable bytes fails verification.
+        std::fs::write(plugin_dir.join("plugin.bin.minisig"), &sig_pre).unwrap();
+        std::fs::write(&exe, b"tampered-binary-contents").unwrap();
+        let err = verify_executable_with_keys(&manifest, &store).unwrap_err();
+        assert!(err.contains("signature verification failed"), "{err}");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
