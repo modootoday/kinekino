@@ -2,7 +2,7 @@
 //! slice b). package.sh builds the archive from `.github/scripts/package-payload.txt`; this
 //! check lists the finished archive and fails on a missing or an unexpected file, so the
 //! archive, the list and a later installable package cannot drift apart.
-mod archive;
+pub(crate) mod archive;
 pub(crate) mod payload;
 
 use std::path::PathBuf;
@@ -62,7 +62,7 @@ fn check(o: &Opts) -> Result<usize, String> {
 
 /// Compares listed archive paths with the expected ones. Directory entries for the top
 /// folder are ignored; anything else outside the list, or a missing file, is an error.
-fn compare(want: &[String], listed: &[String], top: &str) -> Result<(), String> {
+pub(crate) fn compare(want: &[String], listed: &[String], top: &str) -> Result<(), String> {
     let mut got: Vec<String> = listed
         .iter()
         .map(|p| p.trim_start_matches("./").trim_end_matches('/').to_owned())
