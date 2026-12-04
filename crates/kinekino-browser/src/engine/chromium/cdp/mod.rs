@@ -3,8 +3,10 @@ mod connection;
 mod intercept;
 mod launch;
 mod protocol;
+mod session_factory;
 
 pub use launch::CdpLaunch;
+pub use session_factory::{CdpSessionFactory, PROVIDER_CAPABILITIES};
 
 use crate::engine::port::{
     AudioControl, BrowserEngine, BrowserEvent, EngineError, EngineKind, EngineResult, FrameCapture,
