@@ -270,3 +270,310 @@ fn single_layer_over_original_complement_passes_and_catches_inverted_mask() {
         verify_recomposition(src, transform, Some((&bg, transform)), None, &Control).unwrap();
     assert!(!wrong_fg.passed);
 }
+
+fn checkerboard_frame(alpha: u8) -> (u32, u32, Vec<u8>, Vec<u8>) {
+    let (w, h) = (16_u32, 16_u32);
+    let mut rgba = vec![0_u8; (w * h * 4) as usize];
+    let mut mask = vec![0_u8; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) as usize;
+            let c = if (x + y) % 2 == 0 { 255_u8 } else { 0_u8 };
+            rgba[idx * 4..idx * 4 + 4].copy_from_slice(&[c, c, c, alpha]);
+            mask[idx] = if (4..12).contains(&x) && (4..12).contains(&y) {
+                255
+            } else {
+                0
+            };
+        }
+    }
+    (w, h, rgba, mask)
+}
+
+fn gradient_frame(alpha: u8) -> (u32, u32, Vec<u8>, Vec<u8>) {
+    let (w, h) = (16_u32, 16_u32);
+    let mut rgba = vec![0_u8; (w * h * 4) as usize];
+    let mut mask = vec![0_u8; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) as usize;
+            let r = (16 + x * 14).min(255) as u8;
+            let g = (24 + y * 13).min(255) as u8;
+            let b = (240 - x * 8) as u8;
+            rgba[idx * 4..idx * 4 + 4].copy_from_slice(&[r, g, b, alpha]);
+            mask[idx] = if (4..12).contains(&x) && (4..12).contains(&y) {
+                255
+            } else {
+                0
+            };
+        }
+    }
+    (w, h, rgba, mask)
+}
+
+fn shift_rgba_right_1px(layer: &mut AssetPixels) {
+    let w = layer.geometry.output_width as usize;
+    let h = layer.geometry.output_height as usize;
+    let orig = layer.rgba.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let src_x = x.saturating_sub(1);
+            let dst = (y * w + x) * 4;
+            let src = (y * w + src_x) * 4;
+            layer.rgba[dst..dst + 4].copy_from_slice(&orig[src..src + 4]);
+        }
+    }
+}
+
+#[test]
+fn recomposition_scaled_2x_checkerboard_straight_and_premultiplied_passes() {
+    let scale = PixelScale {
+        numerator: 2,
+        denominator: 1,
+    };
+    for alpha in [255_u8, 1_u8] {
+        let (w, h, rgba, mask) = checkerboard_frame(alpha);
+        let src = SourcePixels {
+            width: w,
+            height: h,
+            rgba: &rgba,
+            mask: &mask,
+        };
+        for mode in [AlphaMode::Straight, AlphaMode::Premultiplied] {
+            if alpha == 1 && mode != AlphaMode::Straight {
+                continue;
+            }
+            for trim in [true, false] {
+                let transform = AssetTransform {
+                    trim,
+                    feather_radius: 0,
+                    scale,
+                    ..base_transform(mode)
+                };
+                let fg = render(src, transform, LayerKind::Foreground, &Control).unwrap();
+                let bg = render(src, transform, LayerKind::Background, &Control).unwrap();
+                let report = verify_recomposition(
+                    src,
+                    transform,
+                    Some((&fg, transform)),
+                    Some((&bg, transform)),
+                    &Control,
+                )
+                .unwrap();
+                assert!(!report.scale_is_identity);
+                assert!(report.bounds_verified);
+                assert!(
+                    report.passed,
+                    "2x checkerboard alpha={alpha} mode={mode:?} trim={trim} failed: {report:?}"
+                );
+                assert!(report.max_rgb_diff <= 2 && report.max_alpha_diff <= 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn recomposition_scaled_2x_and_half_x_rejects_adversarial_perturbations() {
+    let scales = [
+        PixelScale {
+            numerator: 2,
+            denominator: 1,
+        },
+        PixelScale {
+            numerator: 1,
+            denominator: 2,
+        },
+    ];
+    let (w, h, rgba, mask) = gradient_frame(255);
+    let src = SourcePixels {
+        width: w,
+        height: h,
+        rgba: &rgba,
+        mask: &mask,
+    };
+    let (lw, lh, low_rgba, low_mask) = gradient_frame(40);
+    let low_src = SourcePixels {
+        width: lw,
+        height: lh,
+        rgba: &low_rgba,
+        mask: &low_mask,
+    };
+    let low_inv_mask: Vec<u8> = low_mask.iter().map(|v| 255 - *v).collect();
+    let low_inv_src = SourcePixels {
+        width: lw,
+        height: lh,
+        rgba: &low_rgba,
+        mask: &low_inv_mask,
+    };
+    let swap_rgba: Vec<u8> = [160_u8, 100, 130, 255].repeat((w * h) as usize);
+    let swap_src = SourcePixels {
+        width: w,
+        height: h,
+        rgba: &swap_rgba,
+        mask: &mask,
+    };
+
+    for scale in scales {
+        let notrim_t = AssetTransform {
+            trim: false,
+            feather_radius: 0,
+            scale,
+            ..base_transform(AlphaMode::Straight)
+        };
+        let bg_notrim = render(src, notrim_t, LayerKind::Background, &Control).unwrap();
+
+        // 1) Completely zeroed fg (trim: false)
+        let mut zero_fg = render(src, notrim_t, LayerKind::Foreground, &Control).unwrap();
+        zero_fg.rgba.fill(0);
+        let r_zero = verify_recomposition(
+            src,
+            notrim_t,
+            Some((&zero_fg, notrim_t)),
+            Some((&bg_notrim, notrim_t)),
+            &Control,
+        )
+        .unwrap();
+        assert!(!r_zero.passed, "zeroed fg at {scale:?} must fail");
+
+        // 2a) 1px content shift (trim: false)
+        let mut shift_notrim = render(src, notrim_t, LayerKind::Foreground, &Control).unwrap();
+        shift_rgba_right_1px(&mut shift_notrim);
+        let r_shift_nt = verify_recomposition(
+            src,
+            notrim_t,
+            Some((&shift_notrim, notrim_t)),
+            Some((&bg_notrim, notrim_t)),
+            &Control,
+        )
+        .unwrap();
+        assert!(
+            !r_shift_nt.passed,
+            "1px shift (trim=false) at {scale:?} must fail"
+        );
+
+        // 2b) 1px content shift (trim: true on gradient)
+        let trim_t = AssetTransform {
+            trim: true,
+            ..notrim_t
+        };
+        let mut shift_trim = render(src, trim_t, LayerKind::Foreground, &Control).unwrap();
+        let bg_trim = render(src, trim_t, LayerKind::Background, &Control).unwrap();
+        shift_rgba_right_1px(&mut shift_trim);
+        let r_shift_t = verify_recomposition(
+            src,
+            trim_t,
+            Some((&shift_trim, trim_t)),
+            Some((&bg_trim, trim_t)),
+            &Control,
+        )
+        .unwrap();
+        assert!(
+            !r_shift_t.passed,
+            "1px shift (trim=true) at {scale:?} must fail"
+        );
+
+        // 3) R<->B channel swap (|R-B| = 30, trim: true)
+        let mut swap_fg = render(swap_src, trim_t, LayerKind::Foreground, &Control).unwrap();
+        let swap_bg = render(swap_src, trim_t, LayerKind::Background, &Control).unwrap();
+        for px in swap_fg.rgba.as_chunks_mut::<4>().0 {
+            px.swap(0, 2);
+        }
+        let r_swap = verify_recomposition(
+            swap_src,
+            trim_t,
+            Some((&swap_fg, trim_t)),
+            Some((&swap_bg, trim_t)),
+            &Control,
+        )
+        .unwrap();
+        assert!(!r_swap.passed, "R<->B swap at {scale:?} must fail");
+
+        // 4) Inverted mask on low-alpha (A=40, trim: false)
+        let low_fg = render(low_src, notrim_t, LayerKind::Foreground, &Control).unwrap();
+        let low_bg = render(low_src, notrim_t, LayerKind::Background, &Control).unwrap();
+        let r_inv = verify_recomposition(
+            low_inv_src,
+            notrim_t,
+            Some((&low_fg, notrim_t)),
+            Some((&low_bg, notrim_t)),
+            &Control,
+        )
+        .unwrap();
+        assert!(
+            !r_inv.passed,
+            "inverted low-alpha mask at {scale:?} must fail"
+        );
+    }
+}
+
+#[test]
+fn recomposition_mixed_scale_1x_fg_2x_bg_enforces_strict_1x_layer() {
+    let (w, h, rgba, mask) = gradient_frame(255);
+    let src = SourcePixels {
+        width: w,
+        height: h,
+        rgba: &rgba,
+        mask: &mask,
+    };
+    let fg_t = AssetTransform {
+        trim: false,
+        feather_radius: 0,
+        scale: PixelScale {
+            numerator: 1,
+            denominator: 1,
+        },
+        ..base_transform(AlphaMode::Straight)
+    };
+    let bg_t = AssetTransform {
+        trim: false,
+        feather_radius: 0,
+        scale: PixelScale {
+            numerator: 2,
+            denominator: 1,
+        },
+        ..base_transform(AlphaMode::Premultiplied)
+    };
+    let fg_ok = render(src, fg_t, LayerKind::Foreground, &Control).unwrap();
+    let bg_ok = render(src, bg_t, LayerKind::Background, &Control).unwrap();
+    let ok = verify_recomposition(
+        src,
+        fg_t,
+        Some((&fg_ok, fg_t)),
+        Some((&bg_ok, bg_t)),
+        &Control,
+    )
+    .unwrap();
+    assert!(ok.passed, "valid mixed 1x fg + 2x bg must pass: {ok:?}");
+    assert!(!ok.scale_is_identity);
+
+    let mut fg_shifted = render(src, fg_t, LayerKind::Foreground, &Control).unwrap();
+    shift_rgba_right_1px(&mut fg_shifted);
+    let bad_shift = verify_recomposition(
+        src,
+        fg_t,
+        Some((&fg_shifted, fg_t)),
+        Some((&bg_ok, bg_t)),
+        &Control,
+    )
+    .unwrap();
+    assert!(
+        !bad_shift.passed,
+        "1px fg shift in mixed 1x/2x must fail recomposition"
+    );
+
+    let mut fg_corrupt = fg_ok;
+    let mid = ((6 * w + 6) * 4) as usize;
+    fg_corrupt.rgba[mid] = fg_corrupt.rgba[mid].wrapping_add(30);
+    let bad_corrupt = verify_recomposition(
+        src,
+        fg_t,
+        Some((&fg_corrupt, fg_t)),
+        Some((&bg_ok, bg_t)),
+        &Control,
+    )
+    .unwrap();
+    assert!(
+        !bad_corrupt.passed,
+        "corrupted fg pixel in mixed 1x/2x must fail recomposition"
+    );
+}

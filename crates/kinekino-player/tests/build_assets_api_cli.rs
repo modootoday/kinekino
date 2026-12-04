@@ -1,329 +1,34 @@
 //! `production.build_assets` SDK, `LocalHost`, `EndpointClient`, and local CLI contract.
+#[path = "support/asset_build_fixture.rs"]
+mod asset_build_fixture;
 #[path = "support/cli_exe.rs"]
 mod cli_exe;
 
+use asset_build_fixture::{COMMAND, Fixture};
 use kinekino_player::{
     application::{
         api::{
-            ApplicationClient, AssetClient, ErrorCode, PlayerSdk, Request, RequestContext,
-            capabilities::COMMANDS,
+            ApiError, ApplicationClient, AssetClient, ErrorCode, PlayerSdk, Request,
+            RequestContext, capabilities::COMMANDS,
         },
-        asset_bundle::{
-            AssetBuildReceipt, AssetBundleManifest, AssetOutputSelection, BuildAssetsRequest,
-            MissingAssetFramePolicy, SavedAssetProjectPin,
-        },
-        asset_projects,
+        asset_bundle::{AssetBuildPort, AssetBuildReceipt, AssetBundleManifest},
+        review_source::MutationControl,
     },
-    domain::{api_values::DecimalU64, asset_generation::*, clip_document::SourceClock},
+    domain::asset_generation::AssetOrderBasis,
     infrastructure::{
-        asset_build_jobs::{AssetBuildHostConfig, DirectAssetBuilder, OpenedAssetBuildHost},
-        asset_inputs::{FixedAssetMask, FixedAssetReview, FixedObservedFrame},
+        asset_build_jobs::{DirectAssetBuilder, OpenedAssetBuildHost},
         asset_projects::AssetProjectFiles,
-        content_digest,
         local_host::{EndpointClient, LocalHost, TransportOptions},
     },
 };
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
     fs,
-    io::{Cursor, Write},
-    path::{Path, PathBuf},
+    io::Write,
+    path::PathBuf,
     process::{Command, Stdio},
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
 };
-
-const COMMAND: &str = "production.build_assets";
-
-struct Fixture {
-    root: PathBuf,
-    config_path: PathBuf,
-    config_sha256: String,
-    pin: SavedAssetProjectPin,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
-fn sha256_bytes(bytes: &[u8]) -> String {
-    content_digest::sha256(&mut Cursor::new(bytes), 512 * 1024 * 1024)
-        .unwrap()
-        .1
-}
-
-fn encode_png(w: u32, h: u32, rgba: bool, data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, w, h);
-    enc.set_color(if rgba {
-        png::ColorType::Rgba
-    } else {
-        png::ColorType::Grayscale
-    });
-    enc.set_depth(png::BitDepth::Eight);
-    if rgba {
-        enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-    }
-    let mut writer = enc.write_header().unwrap();
-    writer.write_image_data(data).unwrap();
-    writer.finish().unwrap();
-    out
-}
-
-fn clock() -> SourceClock {
-    SourceClock {
-        origin_pts: "0".into(),
-        time_base_numerator: 1,
-        time_base_denominator: 90000,
-        observation_sha256: "c".repeat(64),
-    }
-}
-
-fn video_pos(pts: &str) -> AssetVideoPosition {
-    AssetVideoPosition {
-        source_sha256: "b".repeat(64),
-        stream_index: 0,
-        pts: pts.into(),
-        clock: clock(),
-        rotation_degrees: 0,
-    }
-}
-
-fn obs_pin(id: &str, pts: &str, sha: &str) -> AssetImagePin {
-    AssetImagePin {
-        blob: AssetBlobPin {
-            artifact_id: id.into(),
-            revision: DecimalU64(1),
-            sha256: sha.into(),
-        },
-        width: 4,
-        height: 4,
-        origin: AssetFrameOrigin::ObservedVideo {
-            source_sha256: "b".repeat(64),
-            stream_index: 0,
-            pts: pts.into(),
-            clock: clock(),
-            rotation_degrees: 0,
-        },
-        declared_color: AssetColor::Srgb,
-    }
-}
-
-fn mask_pin(id: &str, source: &AssetImagePin, sha: &str) -> AssetMaskPin {
-    AssetMaskPin {
-        blob: AssetBlobPin {
-            artifact_id: id.into(),
-            revision: DecimalU64(1),
-            sha256: sha.into(),
-        },
-        source: source.clone(),
-        encoding: AssetMaskEncoding::Gray8Coverage,
-        origin: AssetMaskOrigin::ImportedUnverified,
-    }
-}
-
-fn make_layer(layer_id: &str, kind: LayerKind, transform: AssetTransform) -> AssetLayer {
-    let layer_locked = false;
-    AssetLayer {
-        layer_id: layer_id.into(),
-        kind,
-        visible: true,
-        locked: layer_locked,
-        transform,
-    }
-}
-
-impl Fixture {
-    fn new(tag: &str, producer_path: &Path) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "kk-build-assets-{tag}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let (projects, artifacts, inputs_dir) = (
-            root.join("projects"),
-            root.join("artifacts"),
-            root.join("inputs"),
-        );
-        for d in [&projects, &artifacts, &inputs_dir] {
-            fs::create_dir_all(d).unwrap();
-        }
-        let mut rgba = vec![0_u8; 4 * 4 * 4];
-        let mut mask = vec![0_u8; 4 * 4];
-        for y in 0..4_u32 {
-            for x in 0..4_u32 {
-                let idx = (y * 4 + x) as usize;
-                rgba[idx * 4..idx * 4 + 4].copy_from_slice(&[
-                    (40 + x * 40) as u8,
-                    (30 + y * 40) as u8,
-                    200,
-                    255,
-                ]);
-                mask[idx] = if (1..3).contains(&x) && (1..3).contains(&y) {
-                    255
-                } else {
-                    0
-                };
-            }
-        }
-        let img1_bytes = encode_png(4, 4, true, &rgba);
-        let mask1_bytes = encode_png(4, 4, false, &mask);
-        let (img1_path, mask1_path) = (inputs_dir.join("frame1.png"), inputs_dir.join("mask1.png"));
-        fs::write(&img1_path, &img1_bytes).unwrap();
-        fs::write(&mask1_path, &mask1_bytes).unwrap();
-        let (img_sha, mask_sha) = (sha256_bytes(&img1_bytes), sha256_bytes(&mask1_bytes));
-        let img1 = obs_pin("img-1", "1000", &img_sha);
-        let img3 = obs_pin("img-3", "3000", &img_sha);
-        let mask1 = mask_pin("mask-1", &img1, &mask_sha);
-        let mask3 = mask_pin("mask-3", &img3, &mask_sha);
-        let review1 = AssetBlobPin {
-            artifact_id: "review-1".into(),
-            revision: DecimalU64(1),
-            sha256: "d".repeat(64),
-        };
-        let fg_transform = AssetTransform {
-            trim: true,
-            mask_threshold: 0,
-            feather_radius: 1,
-            scale: PixelScale {
-                numerator: 1,
-                denominator: 1,
-            },
-            pivot: NormalizedPivot::from_preset(PivotPreset::Center).unwrap(),
-            alpha_mode: AlphaMode::Straight,
-            color: AssetColor::Srgb,
-        };
-        let bg_transform = AssetTransform {
-            alpha_mode: AlphaMode::Premultiplied,
-            ..fg_transform
-        };
-        let doc = AssetDocument {
-            schema_version: "asset-project/1".into(),
-            document_id: "seq-doc".into(),
-            revision: DecimalU64(1),
-            sources: BTreeMap::from([
-                (
-                    "f1".into(),
-                    AssetFrameSlot {
-                        position: AssetFramePosition::Video {
-                            expected: video_pos("1000"),
-                        },
-                        selected_image: Some(img1.clone()),
-                    },
-                ),
-                (
-                    "f2".into(),
-                    AssetFrameSlot {
-                        position: AssetFramePosition::Video {
-                            expected: video_pos("2000"),
-                        },
-                        selected_image: None,
-                    },
-                ),
-                (
-                    "f3".into(),
-                    AssetFrameSlot {
-                        position: AssetFramePosition::Video {
-                            expected: video_pos("3000"),
-                        },
-                        selected_image: Some(img3.clone()),
-                    },
-                ),
-            ]),
-            order_basis: AssetOrderBasis::SourceVideoClock,
-            frames: vec![
-                AssetFrameEntry::Available {
-                    frame_id: "f1".into(),
-                    input: Box::new(AssetFrameInput {
-                        image: img1.clone(),
-                        mask: mask1.clone(),
-                        review: AssetMaskReview::Reference {
-                            record: review1.clone(),
-                        },
-                    }),
-                },
-                AssetFrameEntry::Missing {
-                    frame_id: "f2".into(),
-                    reason: "dropped video frame".into(),
-                },
-                AssetFrameEntry::Available {
-                    frame_id: "f3".into(),
-                    input: Box::new(AssetFrameInput {
-                        image: img3.clone(),
-                        mask: mask3.clone(),
-                        review: AssetMaskReview::UnreviewedAcknowledged {
-                            mask: mask3.blob.clone(),
-                        },
-                    }),
-                },
-            ],
-            layers: vec![
-                make_layer("fg", LayerKind::Foreground, fg_transform),
-                make_layer("bg", LayerKind::Background, bg_transform),
-            ],
-        };
-        let store = AssetProjectFiles::open(&projects).unwrap();
-        let saved = asset_projects::create(&store, &doc).unwrap();
-        let producer_sha256 = sha256_bytes(&fs::read(producer_path).unwrap());
-        let config = json!({
-            "schema_version": "asset-build-host/1",
-            "build": AssetBuildHostConfig {
-                producer_sha256,
-                project_root: projects,
-                artifact_root: artifacts,
-                images: BTreeMap::new(),
-                observed_frames: BTreeMap::from([
-                    ("img-1".into(), FixedObservedFrame { pin: img1, path: img1_path.clone() }),
-                    ("img-3".into(), FixedObservedFrame { pin: img3, path: img1_path }),
-                ]),
-                masks: BTreeMap::from([
-                    ("mask-1".into(), FixedAssetMask { pin: mask1.clone(), path: mask1_path.clone() }),
-                    ("mask-3".into(), FixedAssetMask { pin: mask3, path: mask1_path }),
-                ]),
-                reviews: BTreeMap::from([
-                    ("review-1".into(), FixedAssetReview { record: review1, mask: mask1, usable: true }),
-                ]),
-            }
-        });
-        let config_bytes = serde_json::to_vec_pretty(&config).unwrap();
-        let config_sha256 = sha256_bytes(&config_bytes);
-        let config_path = root.join("asset-host.json");
-        fs::write(&config_path, config_bytes).unwrap();
-        Self {
-            root,
-            config_path,
-            config_sha256,
-            pin: SavedAssetProjectPin {
-                document_id: "seq-doc".into(),
-                publication_revision: DecimalU64(1),
-                publication_sha256: saved.publication_sha256,
-            },
-        }
-    }
-
-    fn request_dto(&self) -> BuildAssetsRequest {
-        BuildAssetsRequest {
-            project: self.pin.clone(),
-            missing_frames: MissingAssetFramePolicy::PreserveGap,
-            review_artifact_only: true,
-            outputs: AssetOutputSelection::default(),
-            acknowledge_unreviewed_masks: None,
-        }
-    }
-
-    fn wire_request(&self) -> Request {
-        let mut req = Request::new(COMMAND);
-        req.context.request_id = "build-assets-req".into();
-        req.payload = serde_json::to_value(self.request_dto()).unwrap();
-        req
-    }
-}
 
 fn invoke_cli(extra: &[&str], request: &Request) -> (i32, Value) {
     let mut cmd = Command::new(cli_exe::kinekino_cli_exe());
@@ -437,11 +142,10 @@ fn configured_sdk_preserves_asset_build_across_rebuilders_and_executes_sequence(
 
     // Reject all-false outputs -> InvalidArgument
     let mut no_outputs = fixture.request_dto();
-    no_outputs.outputs = AssetOutputSelection {
-        rgba_png: false,
-        mask_png: false,
-        manifest_json: false,
-    };
+    no_outputs.outputs = Default::default();
+    no_outputs.outputs.rgba_png = false;
+    no_outputs.outputs.mask_png = false;
+    no_outputs.outputs.manifest_json = false;
     assert_eq!(
         sdk.build_assets(RequestContext::default(), no_outputs)
             .unwrap_err()
@@ -594,4 +298,41 @@ fn localhost_endpoint_and_local_cli_enforce_context_combo_and_path_guards() {
     );
     assert_eq!(ep_code, 5, "already built -> RevisionConflict: {ep_resp}");
     assert_eq!(ep_resp["error"]["code"], "revision_conflict");
+}
+
+#[test]
+fn scaled_2x_checkerboard_succeeds_in_direct_asset_builder_and_sdk() {
+    struct NoCancel;
+    impl MutationControl for NoCancel {
+        fn checkpoint(&self) -> Result<(), ApiError> {
+            Ok(())
+        }
+    }
+    kinekino_platform::install();
+    for (tag, trim) in [("cb2x-trim", true), ("cb2x-notrim", false)] {
+        let fixture = Fixture::new_2x_checkerboard(tag, &std::env::current_exe().unwrap(), trim);
+        let host =
+            OpenedAssetBuildHost::open(&fixture.config_path, &fixture.config_sha256).unwrap();
+        let direct = DirectAssetBuilder::from_host(&host);
+        let direct_receipt = direct.build(&fixture.request_dto(), &NoCancel).unwrap();
+        assert_eq!(direct_receipt.manifest.recomposition.len(), 1);
+        let rec = &direct_receipt.manifest.recomposition[0];
+        assert!(rec.passed, "DirectAssetBuilder trim={trim} failed: {rec:?}");
+        assert!(!rec.scale_is_identity);
+        assert!(rec.max_rgb_diff <= 2 && rec.max_alpha_diff <= 1);
+
+        let sdk_fixture = Fixture::new_2x_checkerboard(
+            &format!("{tag}-sdk"),
+            &std::env::current_exe().unwrap(),
+            trim,
+        );
+        let sdk_host =
+            OpenedAssetBuildHost::open(&sdk_fixture.config_path, &sdk_fixture.config_sha256)
+                .unwrap();
+        let sdk = PlayerSdk::default().with_asset_build(DirectAssetBuilder::from_host(&sdk_host));
+        let sdk_receipt = sdk
+            .build_assets(RequestContext::default(), sdk_fixture.request_dto())
+            .unwrap();
+        assert!(sdk_receipt.manifest.recomposition[0].passed);
+    }
 }

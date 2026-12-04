@@ -111,8 +111,6 @@ fn check_layer_bounds(
 
 fn resample_premult(
     rgba: &[u8],
-    alpha_override: Option<&[u8]>,
-    mode: AlphaMode,
     src_w: u32,
     src_h: u32,
     dst_w: u32,
@@ -121,23 +119,10 @@ fn resample_premult(
     let lut = srgb_lut();
     let count = pixel_count(src_w, src_h).map_err(invalid)?;
     let mut associated = Vec::with_capacity(count * 4);
-    for idx in 0..count {
-        let p = &rgba[idx * 4..idx * 4 + 4];
-        let a_byte = alpha_override.map_or(p[3], |a| a[idx]);
-        let a = f32::from(a_byte) / 255.0;
+    for p in rgba.as_chunks::<4>().0 {
+        let a = f32::from(p[3]) / 255.0;
         for c in 0..3 {
-            let straight = match mode {
-                AlphaMode::Straight => p[c],
-                AlphaMode::Premultiplied => {
-                    if p[3] == 0 {
-                        0
-                    } else {
-                        ((u32::from(p[c]) * 255 + u32::from(p[3]) / 2) / u32::from(p[3])).min(255)
-                            as u8
-                    }
-                }
-            };
-            associated.push(lut[straight as usize] * a);
+            associated.push(lut[p[c] as usize] * a);
         }
         associated.push(a);
     }
@@ -250,47 +235,20 @@ fn scaled_layer_diff(
     let bounds = layer.geometry.source_bounds;
     let out_w = layer.geometry.output_width;
     let out_h = layer.geometry.output_height;
-    let (actual_premult, expected_premult, n_pixels) =
-        if out_w >= bounds.width && out_h >= bounds.height {
-            let unscaled = resample_premult(
-                &layer.rgba,
-                None,
-                layer.alpha_mode,
-                out_w,
-                out_h,
-                bounds.width,
-                bounds.height,
-            )?;
-            let expected_crop = crop_original_rgba(source, bounds, expected_alpha);
-            let mut expected = Vec::with_capacity(expected_crop.len());
-            for px in expected_crop.as_chunks::<4>().0 {
-                expected.extend_from_slice(&premult_pixel(px, AlphaMode::Straight));
-            }
-            (unscaled, expected, (bounds.width * bounds.height) as usize)
-        } else {
-            let expected_crop = crop_original_rgba(source, bounds, expected_alpha);
-            let downscaled_expected = resample_premult(
-                &expected_crop,
-                None,
-                AlphaMode::Straight,
-                bounds.width,
-                bounds.height,
-                out_w,
-                out_h,
-            )?;
-            let mut actual = Vec::with_capacity(layer.rgba.len());
-            for px in layer.rgba.as_chunks::<4>().0 {
-                actual.extend_from_slice(&premult_pixel(px, layer.alpha_mode));
-            }
-            (actual, downscaled_expected, (out_w * out_h) as usize)
-        };
+    let expected_crop = crop_original_rgba(source, bounds, expected_alpha);
+    let expected_premult =
+        resample_premult(&expected_crop, bounds.width, bounds.height, out_w, out_h)?;
+    let mut actual_premult = Vec::with_capacity(layer.rgba.len());
+    for px in layer.rgba.as_chunks::<4>().0 {
+        actual_premult.extend_from_slice(&premult_pixel(px, layer.alpha_mode));
+    }
     let actual_u16: Vec<u16> = actual_premult.into_iter().map(u16::from).collect();
     Ok(diff_premult_buffers(
         &actual_u16,
         &expected_premult,
-        n_pixels,
-        32,
-        32,
+        (out_w * out_h) as usize,
+        2,
+        1,
     ))
 }
 
@@ -402,20 +360,21 @@ fn verify_scaled(
         layers_checked += 1;
     }
     let mean_millionths = sum_mean / layers_checked.max(1);
-    let passed = mean_millionths <= 32_000_000;
+    let bounds_verified = true;
+    let passed = bounds_verified && max_rgb <= 2 && max_alpha <= 1;
     Ok(RecompositionMetrics {
         mode,
         scale_is_identity: false,
-        bounds_verified: true,
+        bounds_verified,
         max_rgb_diff: max_rgb,
         max_alpha_diff: max_alpha,
         mean_abs_diff_millionths: DecimalU64(mean_millionths),
         mismatched_pixel_count: DecimalU64(mismatched),
-        tolerance_max_channel_diff: 32,
+        tolerance_max_channel_diff: 2,
         passed,
         failure_reason: (!passed).then(|| {
             format!(
-                "Scaled recomposition mean_abs_diff_millionths={mean_millionths} exceeded limit"
+                "Scaled recomposition exceeded tolerance: max_rgb_diff={max_rgb}, max_alpha_diff={max_alpha}"
             )
         }),
     })
@@ -467,7 +426,7 @@ pub fn verify_recomposition(
             max_alpha_diff: 255,
             mean_abs_diff_millionths: DecimalU64(255_000_000),
             mismatched_pixel_count: DecimalU64(count as u64),
-            tolerance_max_channel_diff: if scale_is_identity { 2 } else { 32 },
+            tolerance_max_channel_diff: 2,
             passed: false,
             failure_reason: Some("Layer bounds or geometry mismatch against source mask".into()),
         });
