@@ -13,7 +13,10 @@ pub mod wire;
 mod worker;
 
 pub use document::{DocumentPlugin, DocumentRules, install_fixture_rules};
-pub use integrity::{VerifiedExecutable, verify_executable};
+pub use integrity::{
+    TrustedKeyStore, TrustedPublicKey, VerifiedExecutable, default_keys_dir, verify_executable,
+    verify_executable_with_keys, verify_minisign,
+};
 pub use manifest::{
     Categories, DocumentSpec, MANIFEST_FILE, PluginManifest, Signature, default_dir, discover,
 };
