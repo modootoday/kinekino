@@ -1,13 +1,13 @@
 .aw-viewing-stage { position: relative; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; background: var(--aw-surface-video); }
 .aw-viewing-video { position: relative; display: block; grid-row: 1; min-width: 0; min-height: 0; width: 100%; height: 100%; pointer-events: none; }
 .aw-viewing-start { position: relative; grid-row: 2; min-height: 0; display: grid; place-items: center; padding: var(--aw-space-4); background: var(--aw-surface-video); }
-.aw-start-content { display: flex; flex-direction: column; align-items: center; gap: var(--aw-space-4); max-width: 100%; }
+.aw-start-content { display: flex; flex-direction: column; align-items: center; gap: var(--aw-space-4); width: 100%; max-width: var(--aw-browse-max-width); }
 .aw-start-mark { display: block; width: var(--aw-start-mark); height: var(--aw-start-mark); background: var(--aw-text-muted); mask: url("../../../../../../assets/design/icons/start-mark.svg") center / contain no-repeat; }
 .aw-start-title { margin: 0; font-size: var(--aw-font-heading); font-weight: var(--aw-font-semibold); text-align: center; }
 .aw-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--aw-space-3); }
 .aw-start-actions .aw-button { min-width: var(--aw-start-action); }
-.aw-start-shortcut { margin: 0; color: var(--aw-text-muted); text-align: center; white-space: nowrap; }
-.aw-connection-status { margin: 0; font-size: var(--aw-font-small); color: var(--aw-text-secondary); text-align: center; }
+.aw-start-shortcut { margin: 0; padding: var(--aw-space-1) var(--aw-space-3); border: var(--aw-border-thin) solid var(--aw-border-subtle); border-radius: var(--aw-radius-control); background: var(--aw-surface-chrome); color: var(--aw-text-secondary); font-size: var(--aw-font-small); text-align: center; white-space: nowrap; }
+.aw-connection-status { margin: 0; width: 100%; align-self: stretch; font-size: var(--aw-font-small); color: var(--aw-text-secondary); text-align: center; }
 .aw-viewing-read-root { display: grid; grid-template-columns: minmax(0, 1fr) var(--aw-episode-panel); grid-template-rows: minmax(0, 1fr) auto; min-height: 0; height: 100%; }
 .aw-viewing-read-root > .aw-player-shell { grid-column: 1; grid-row: 1; }
 .aw-viewing-read-root > .aw-episode-panel { grid-column: 2; grid-row: 1 / span 2; min-width: 0; min-height: 0; overflow: auto; border-left: var(--aw-border-thin) solid var(--aw-border); background: var(--aw-surface-panel); }
@@ -27,6 +27,7 @@
 .aw-episode-body { flex: 1; min-height: 0; overflow: auto; }
 .aw-episode-body .aw-catalog-lists [role="radiogroup"] { max-height: none; overflow: visible; }
 .aw-catalog-lists .aw-episode-row { min-height: var(--aw-primary); border-left: var(--aw-border-focus) solid transparent; }
+.aw-catalog-lists .aw-episode-row:not(:disabled):hover { background: var(--aw-surface-hover); }
 .aw-catalog-lists .aw-episode-row[aria-current="true"] { border-left-color: var(--aw-accent); background: var(--aw-selected-surface); color: var(--aw-accent); }
 .aw-catalog-lists .aw-episode-row[aria-current="true"]:not(:disabled):hover { background: var(--aw-surface-hover); }
 .aw-catalog-lists .aw-episode-row[aria-current="true"]:not(:disabled):active { background: var(--aw-surface-pressed); }
@@ -43,6 +44,6 @@
 .aw-read-row p { margin: 0; color: var(--aw-text-secondary); }
 .aw-controls-hidden, .aw-episodes-closed { display: none; }
 .aw-viewing-read-root .aw-window-chrome, .aw-viewing-read-root .aw-transport, .aw-viewing-start { overflow: hidden; }
-.aw-viewing-read-root .aw-transport-row { flex-wrap: wrap; }
+.aw-viewing-read-root .aw-transport-row { flex-wrap: wrap; min-height: var(--aw-transport-height); }
 .aw-viewing-read-root .aw-transport-group { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .aw-viewing-read-root .aw-transport .aw-text-input { width: var(--aw-start-action); max-width: 100%; }
