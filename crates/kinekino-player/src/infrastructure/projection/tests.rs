@@ -531,3 +531,22 @@ fn bug3_metric_depth_requires_bounds_rejects_conflicts_and_maps_vertex_z_in_mete
         "expected layered plane metric Z in [-10.0, -0.5], got [{m_min_z}, {m_max_z}]"
     );
 }
+
+#[test]
+fn bug_b_glb_validator_rejects_empty_mesh_primitives() {
+    let mesh = build_projection_mesh(&MeshBuildInput {
+        width_px: 4,
+        height_px: 4,
+        normalized_depth: &[0.2; 16],
+        mask_alpha: None,
+        edit: &DepthEditOptions::default(),
+        geometry_mode: ProjectionGeometryMode::ConstrainedDepthMesh,
+        vertex_budget: 1024,
+        metric_bounds_meters: None,
+    })
+    .unwrap();
+    let spec = test_spec(4, 4, mesh.holes.clone());
+    let base = glb::encode_glb(&mesh, &spec, &dummy_rgba_png(4, 4)).unwrap();
+    let empty_prims = mutate_glb(&base, |r, _| r.meshes[0].primitives.clear());
+    assert!(parse_and_validate_glb(&empty_prims).is_err());
+}

@@ -176,8 +176,11 @@ fn sample_axis(len: u32, step: u32) -> Vec<u32> {
 
 fn depth_to_z(d: f32, metric_bounds_meters: Option<[f64; 2]>) -> f32 {
     match metric_bounds_meters {
-        Some([min_m, max_m]) => -(max_m as f32) + d * ((max_m - min_m) as f32),
-        None => -1.0 + d * 0.5,
+        Some([min_m, max_m]) => {
+            let z = (-max_m + f64::from(d) * (max_m - min_m)) as f32;
+            z.clamp(-(max_m as f32), -(min_m as f32))
+        }
+        None => (-1.0 + f64::from(d) * 0.5) as f32,
     }
 }
 

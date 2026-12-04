@@ -269,12 +269,20 @@ fn validate_meshes(root: &GltfRoot, bin: &[u8]) -> Result<(usize, usize), String
     }
     let proj = &root.asset.extras.kinekino_projection;
     let z_bounds = match (proj.depth.kind, proj.depth.metric_bounds_meters) {
-        (DepthKind::Metric, Some([min_m, max_m])) => Some((-(max_m as f32), -(min_m as f32))),
+        (DepthKind::Metric, Some([min_m, max_m])) => {
+            let tol = 1e-4_f32.max((max_m as f32) * 1e-6);
+            Some((-(max_m as f32), -(min_m as f32), tol))
+        }
         _ => None,
     };
     let mut total_verts = 0usize;
     let mut total_tris = 0usize;
-    for mesh in &root.meshes {
+    for (m_idx, mesh) in root.meshes.iter().enumerate() {
+        if mesh.primitives.is_empty() {
+            return Err(format!(
+                "glTF mesh[{m_idx}] must contain at least one primitive"
+            ));
+        }
         for prim in &mesh.primitives {
             if !matches!(prim.mode, None | Some(4)) {
                 return Err("glTF primitive mode must be TRIANGLES (4)".into());
@@ -283,9 +291,9 @@ fn validate_meshes(root: &GltfRoot, bin: &[u8]) -> Result<(usize, usize), String
                 return Err("primitive references missing material".into());
             }
             let pos = validate_positions(root, bin, prim.attributes.position)?;
-            if let Some((z_min, z_max)) = z_bounds {
+            if let Some((z_min, z_max, tol)) = z_bounds {
                 for p in &pos {
-                    if p[2] < z_min - 1e-4 || p[2] > z_max + 1e-4 {
+                    if p[2] < z_min - tol || p[2] > z_max + tol {
                         return Err("metric vertex Z outside metric_bounds_meters range".into());
                     }
                 }
@@ -323,6 +331,9 @@ fn validate_meshes(root: &GltfRoot, bin: &[u8]) -> Result<(usize, usize), String
             total_verts += pos.len();
             total_tris += indices.len() / 3;
         }
+    }
+    if total_tris == 0 {
+        return Err("glTF must contain at least one triangle".into());
     }
     Ok((total_verts, total_tris))
 }

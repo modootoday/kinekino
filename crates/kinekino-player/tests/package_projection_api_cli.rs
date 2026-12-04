@@ -4,9 +4,12 @@ mod cli_exe;
 
 use kinekino_inference::DepthKind;
 use kinekino_player::{
-    application::api::{
-        ApplicationClient, AssetClient, ErrorCode, PlayerSdk, Request, RequestContext,
-        capabilities::COMMANDS,
+    application::{
+        api::{
+            ApplicationClient, AssetClient, ErrorCode, PlayerSdk, Request, RequestContext,
+            capabilities::COMMANDS,
+        },
+        projection::ProjectionPackagePort,
     },
     domain::{
         api_values::DecimalU64,
@@ -541,4 +544,45 @@ fn metric_depth_and_apng_mask_and_bounds_parity_enforced_end_to_end() {
         .package_projection(RequestContext::default(), apng_dto)
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::InvalidArgument);
+}
+
+#[test]
+fn bug_a_wide_metric_bounds_preserve_endpoint_z_with_zero_and_255_depth() {
+    kinekino_platform::install();
+    let fixture = Fixture::new("metric-wide");
+    let depth_path = fixture.root.join("depth_extremes.png");
+    let mut px = [0u8; 64];
+    px[32..].fill(255);
+    let bytes = encode_png(8, 8, png::ColorType::Grayscale, png::BitDepth::Eight, &px);
+    fs::write(&depth_path, bytes).unwrap();
+    for (tag, bounds) in [("10k", [0.1, 10_000.0]), ("1m", [0.1, 1_000_000.0])] {
+        let mut dto = fixture.request_dto();
+        dto.output_dir = fixture.root.join(tag).to_string_lossy().into_owned();
+        dto.depth_source = ProjectionDepthSource::DepthPng {
+            path: depth_path.to_string_lossy().into_owned(),
+            expected_sha256: None,
+            depth_kind: DepthKind::Metric,
+            metric_bounds_meters: Some(bounds),
+        };
+        let receipt = LocalProjectionPackager.package(&dto).unwrap();
+        let glb_bytes = fs::read(&receipt.scene_glb_path).unwrap();
+        parse_and_validate_glb(&glb_bytes).unwrap();
+        let json_len = u32::from_le_bytes(glb_bytes[12..16].try_into().unwrap()) as usize;
+        let gltf: Value = serde_json::from_slice(&glb_bytes[20..20 + json_len]).unwrap();
+        let (mut min_seen, mut max_seen) = (f64::INFINITY, f64::NEG_INFINITY);
+        for acc in gltf["accessors"].as_array().unwrap() {
+            if acc["type"] == "VEC3" && acc["min"].is_array() {
+                let z_min = acc["min"][2].as_f64().unwrap();
+                let z_max = acc["max"][2].as_f64().unwrap();
+                assert!(
+                    z_min >= f64::from(-(bounds[1] as f32))
+                        && z_max <= f64::from(-(bounds[0] as f32))
+                );
+                min_seen = min_seen.min(z_min);
+                max_seen = max_seen.max(z_max);
+            }
+        }
+        assert_eq!(min_seen, f64::from(-(bounds[1] as f32)));
+        assert_eq!(max_seen, f64::from(-(bounds[0] as f32)));
+    }
 }
