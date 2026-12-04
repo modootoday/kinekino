@@ -40,8 +40,9 @@ macro_rules! asset {
     };
 }
 /// Every icon the shared CSS names must be declared, used here or not.
-const ICONS: [(&str, &[u8]); 17] = [
+const ICONS: [(&str, &[u8]); 18] = [
     asset!("assets/design/icons/brand.svg"),
+    asset!("assets/design/icons/logo.svg"),
     asset!("assets/design/window/minimize.svg"),
     asset!("assets/design/window/maximize.svg"),
     asset!("assets/design/window/restore.svg"),

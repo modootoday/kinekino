@@ -30,7 +30,7 @@ macro_rules! asset {
     };
 }
 /// Every icon the stylesheets name must be declared, used here or not.
-const ICONS: [(&str, &[u8]); 22] = [
+const ICONS: [(&str, &[u8]); 23] = [
     asset!("assets/design/icons/brand.svg"),
     asset!("assets/design/window/minimize.svg"),
     asset!("assets/design/window/maximize.svg"),
@@ -48,6 +48,7 @@ const ICONS: [(&str, &[u8]); 22] = [
     asset!("assets/design/icons/cards.svg"),
     asset!("assets/design/icons/fullscreen.svg"),
     asset!("assets/design/icons/more-vertical.svg"),
+    asset!("assets/design/icons/subtitles.svg"),
     asset!("assets/design/icons/start-mark.svg"),
     asset!("assets/design/icons/logo.svg"),
     asset!("assets/design/icons/mascot-idle.png"),
@@ -73,4 +74,32 @@ pub fn prepare_extra(styles: &[(&str, &str)], icons: &[(&str, &[u8])]) -> Result
         }
     }
     prepare_with(&all, &set)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_stylesheets_define_subtitles_icon_and_single_line_start_hint() {
+        let combined: String = STYLES.iter().map(|(_, css)| *css).collect();
+        assert!(
+            combined.contains(".aw-icon-subtitles"),
+            "missing .aw-icon-subtitles"
+        );
+        assert!(
+            combined.contains("subtitles.svg"),
+            "missing subtitles.svg asset reference"
+        );
+        assert!(
+            combined.contains(".aw-start-shortcut") && combined.contains("white-space: nowrap"),
+            "start shortcut hint must stay on one centered line"
+        );
+        assert!(
+            ICONS
+                .iter()
+                .any(|(path, _)| *path == "assets/design/icons/subtitles.svg"),
+            "subtitles.svg must be embedded in player ICONS"
+        );
+    }
 }
