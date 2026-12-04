@@ -6,6 +6,9 @@ license.workspace = true
 publish = false
 description = "Player window (plan P6) rendered by Meari on every OS, with libmpv frames uploaded as a Meari raster texture."
 
+[features]
+window-gpu = ["meari-native/window-gpu"]
+
 [dependencies]
 kinekino-core.workspace = true
 kinekino-settings-ui.workspace = true

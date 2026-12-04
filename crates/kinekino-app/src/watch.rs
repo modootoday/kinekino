@@ -7,14 +7,14 @@ use kinekino_core::playback::{
     default_resume_file, default_skip_ranges_file,
 };
 use kinekino_libmpv::LibMpvSurface;
-use kinekino_player_ui::{Controller, Options};
+use kinekino_player_ui::{Controller, Options, RendererChoice};
 use serde_json::json;
 use std::path::PathBuf;
 
 fn usage(message: &str) -> (u8, String) {
     (
         2,
-        json!({"error": message, "usage": "kinekino watch [<file>] [--smoke] [--capture <file.png>]"})
+        json!({"error": message, "usage": "kinekino watch [<file>] [--smoke] [--capture <file.png>] [--renderer cpu|gpu|gpu-allow-software]"})
             .to_string(),
     )
 }
@@ -31,6 +31,14 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
                 match args.get(i) {
                     Some(p) => options.capture = Some(PathBuf::from(p)),
                     None => return usage("--capture needs a .png path"),
+                }
+            }
+            "--renderer" => {
+                i += 1;
+                match args.get(i).map(RendererChoice::parse) {
+                    Some(Ok(choice)) => options.renderer = choice,
+                    Some(Err(msg)) => return usage(&msg),
+                    None => return usage("--renderer needs cpu, gpu, or gpu-allow-software"),
                 }
             }
             m if media.is_none() && !m.starts_with('-') => media = Some(PathBuf::from(m)),
@@ -77,8 +85,20 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
     match kinekino_player_ui::run(controller, options) {
         Ok(r) => (
             0,
-            json!({"ok": true, "frames": r.frames, "uploads": r.uploads, "captured": r.captured, "remounts": r.remounts})
-                .to_string(),
+            json!({
+                "ok": true,
+                "frames": r.frames,
+                "uploads": r.uploads,
+                "captured": r.captured,
+                "remounts": r.remounts,
+                "renderer": {
+                    "requested": r.renderer.requested,
+                    "actual": r.renderer.actual,
+                    "software_fallback": r.renderer.software_fallback,
+                    "adapter": r.renderer.adapter,
+                }
+            })
+            .to_string(),
         ),
         Err(e) => (1, json!({"error": e}).to_string()),
     }

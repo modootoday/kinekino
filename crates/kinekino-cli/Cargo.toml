@@ -11,6 +11,7 @@ workspace = true
 [features]
 card-review-export = ["kinekino-app/card-review-export"]
 validation-export-delivery-loss = ["kinekino-app/validation-export-delivery-loss"]
+window-gpu = ["kinekino-app/window-gpu"]
 
 [dependencies]
 kinekino-app.workspace = true

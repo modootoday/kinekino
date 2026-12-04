@@ -24,4 +24,4 @@ pub use session::{Command, Mockup, Session, VIEWPORT, activate, clock, meari_pro
 pub use source::{PRODUCT, PlaylistItem, View};
 pub use texture::{VIDEO_ID, VideoTexture};
 pub use window::actions::{PortRefusal, WindowOps, perform};
-pub use window::{Options, Report, run};
+pub use window::{Options, RendererChoice, RendererReport, Report, run};

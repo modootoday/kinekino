@@ -1,5 +1,4 @@
-//! The OS window: Meari's prepared native driver (winit + softbuffer) hosting the player
-//! document with libmpv frames uploaded each tick; window actions use Meari's port (X11 fallback).
+//! The OS window: Meari's prepared native driver hosting the player document with libmpv frames.
 use crate::controller::{Controller, Effect, Engine};
 use crate::session::Session;
 use crate::texture::VideoTexture;
@@ -11,6 +10,7 @@ mod edges;
 mod nochild;
 #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 mod presence;
+mod renderer;
 mod typing;
 use actions::{PortRefusal, WindowOps};
 use kinekino_core::playback::{RgbaFrame, VideoSurface};
@@ -26,8 +26,11 @@ use meari_native::infrastructure::native_host::{
     ChildWindowHost, CloseDecision, CloseRequest, HostEffects, HostLifecycle, HostStamp, HostTurn,
     IntentAdmission, NativeDocumentHandle, NativeHostRuntime, NativeWindowHost,
 };
-use meari_native::infrastructure::window::{NativeWindowDriver, NativeWindowPreparation};
+use meari_native::infrastructure::window as meari_win;
+use meari_win::{NativeWindowDriver, NativeWindowPreparation};
 use nochild::NoChild;
+use renderer::window_title;
+pub use renderer::{HostError, RendererChoice, RendererReport};
 use std::cell::RefCell;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
@@ -43,32 +46,21 @@ const TICK: Duration = Duration::from_millis(16);
 const POLL: Duration = Duration::from_millis(250);
 const SMOKE_LIMIT: Duration = Duration::from_secs(20);
 
-/// `smoke`: close after the first frame (and, with media, after video frames arrived).
 #[derive(Debug, Default, Clone)]
 pub struct Options {
     pub smoke: bool,
     pub capture: Option<PathBuf>,
-    /// Design review only: draw this fixed document instead of the player.
     pub mockup: Option<crate::session::Mockup>,
+    pub renderer: RendererChoice,
 }
-
-/// What a run showed, for `--smoke` JSON and tests.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Report {
     pub frames: u64,
     pub uploads: u64,
     pub captured: bool,
     pub remounts: u32,
+    pub renderer: RendererReport,
 }
-
-#[derive(Debug)]
-pub struct HostError(String);
-impl std::fmt::Display for HostError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-impl std::error::Error for HostError {}
 
 struct Shared<E: Engine> {
     controller: Controller<E>,
@@ -220,6 +212,7 @@ struct App<E: Engine> {
     capturing: bool,
     /// The player's window (first window event); on X11 its raw id is the X window.
     window_id: Option<WindowId>,
+    renderer_status: Option<meari_win::WindowRendererStatus>,
     #[cfg(all(unix, not(target_os = "macos")))]
     x11: Option<crate::window::actions::x11::X11>,
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -416,6 +409,9 @@ impl<E: Engine> App<E> {
     }
 
     fn tick(&mut self, event_loop: &dyn ActiveEventLoop) {
+        if let Some(status) = self.driver.renderer_status() {
+            self.renderer_status = Some(status);
+        }
         if self.shared.borrow().handle.lifecycle() == HostLifecycle::Closed {
             event_loop.exit();
             return;
@@ -497,17 +493,6 @@ impl<E: Engine> ApplicationHandler for App<E> {
     }
 }
 
-/// The OS title bar text: the open file, then the product.
-fn window_title(title: &str) -> String {
-    if title.is_empty() {
-        crate::PRODUCT.to_owned()
-    } else {
-        format!("{title} — {}", crate::PRODUCT)
-    }
-}
-
-/// Runs the player window until closed. Opening a folder with a different episode count
-/// remounts the document (the window is rebuilt with the new rows).
 pub fn run<E: Engine>(controller: Controller<E>, options: Options) -> Result<Report, String> {
     let mut controller = Some(controller);
     let mut report = Report::default();
@@ -527,7 +512,9 @@ pub fn run<E: Engine>(controller: Controller<E>, options: Options) -> Result<Rep
             },
             None,
         )
-        .map_err(|e| format!("{e:?}"))?;
+        .map_err(|e| format!("{e:?}"))?
+        .with_renderer(options.renderer.to_meari())
+        .map_err(|e| renderer::format_renderer_error(options.renderer, format!("{e:?}")))?;
         let shared = Rc::new(RefCell::new(Shared {
             controller: current,
             session,
@@ -561,6 +548,7 @@ pub fn run<E: Engine>(controller: Controller<E>, options: Options) -> Result<Rep
             closing: false,
             capturing: false,
             window_id: None,
+            renderer_status: None,
             #[cfg(all(unix, not(target_os = "macos")))]
             x11: crate::window::actions::x11::X11::connect(),
             #[cfg(all(unix, not(target_os = "macos")))]
@@ -581,12 +569,23 @@ pub fn run<E: Engine>(controller: Controller<E>, options: Options) -> Result<Rep
         .map_err(|e| e.to_string())?;
         let remount = app.remount;
         report.frames += app.frames;
+        let renderer_status = app.driver.renderer_status().or(app.renderer_status.take());
+        let present_errs = app.driver.presentation_errors();
+        report.renderer = RendererReport::from_status(options.renderer, renderer_status);
         drop(app);
         let mut shared = Rc::try_unwrap(shared)
             .map_err(|_| "player window state still shared")?
             .into_inner();
         if let Some(e) = shared.failure {
             return Err(e);
+        }
+        if let Some(e) = report
+            .renderer
+            .error
+            .take()
+            .or_else(|| present_errs.into_iter().next())
+        {
+            return Err(renderer::format_renderer_error(options.renderer, e));
         }
         report.uploads += shared.texture.uploads();
         report.captured |= shared.captured;
