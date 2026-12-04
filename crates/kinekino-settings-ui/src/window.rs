@@ -5,6 +5,7 @@ use kinekino_core::platform::settings_window::{SettingsWindowPort, WindowReply};
 use meari::application::host_callbacks::PendingCallback;
 use meari::domain::Value as MeariValue;
 use meari_native::application::{Renderer, WindowOptions};
+use meari_native::domain::widgets::Action;
 use meari_native::infrastructure::native_host::{
     CloseDecision, CloseRequest, HostEffects, HostLifecycle, HostStamp, HostTurn, IntentAdmission,
     NativeDocumentHandle, NativeHostRuntime, NativeWindowHost,
@@ -18,8 +19,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
+use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use winit::window::WindowId;
 
 /// Settings window adapter used by `kinekino settings gui` on all OSes.
@@ -56,6 +58,12 @@ struct Shared {
 
 struct Host(Rc<RefCell<Shared>>);
 
+fn is_escape(key: &KeyEvent) -> bool {
+    matches!(key.physical_key, PhysicalKey::Code(KeyCode::Escape))
+        || matches!(key.logical_key, Key::Named(NamedKey::Escape))
+        || matches!(key.key_without_modifiers, Key::Named(NamedKey::Escape))
+}
+
 impl Shared {
     /// Collects clicks since the last turn; reset/min/max are local, the rest go out.
     fn collect(&mut self) {
@@ -63,9 +71,10 @@ impl Shared {
         match handle.try_with(|doc| {
             let messages = self.session.messages(doc)?;
             let host = self.session.host_controls(doc)?;
-            Ok::<_, String>((messages, host))
+            let choice_changed = self.session.refresh_choices(doc)?;
+            Ok::<_, String>((messages, host, choice_changed))
         }) {
-            Ok(Ok((messages, host))) => {
+            Ok(Ok((messages, host, choice_changed))) => {
                 for message in messages {
                     if message.contains(r#""op":"reset""#) {
                         self.pending.reset = true;
@@ -74,6 +83,9 @@ impl Shared {
                     }
                 }
                 self.pending.host.extend(host);
+                if choice_changed && self.pending.props.is_none() {
+                    self.pending.props = Some(self.session.props());
+                }
             }
             Ok(Err(e)) => self.failure = Some(e),
             Err(e) => self.failure = Some(e.to_string()),
@@ -84,7 +96,13 @@ impl Shared {
         if self.pending.props.is_none() && !self.pending.reset && self.pending.capture.is_none() {
             return Ok(HostEffects::default());
         }
-        let pending = std::mem::take(&mut self.pending);
+        let mut pending = std::mem::take(&mut self.pending);
+        if pending.reset {
+            self.session.reset_choices();
+            if pending.props.is_none() {
+                pending.props = Some(self.session.props());
+            }
+        }
         let session = &self.session;
         let (captured, receipt) = self
             .handle
@@ -95,6 +113,7 @@ impl Shared {
                 if pending.reset {
                     session.reset(doc)?;
                 }
+                Session::guard_hidden_focus(doc);
                 match pending.capture {
                     Some(path) => {
                         let viewport = doc.viewport.clone();
@@ -195,6 +214,18 @@ impl App<'_> {
 
     /// After a resize or move, shows the state the window manager reports (it may have
     /// maximized or restored the window itself).
+    fn handle_escape(&mut self) {
+        let handle = self.shared.borrow().handle.clone();
+        let target_path = handle
+            .try_with(|doc| crate::session::path_of(doc, Session::escape_target_id(doc)))
+            .ok()
+            .and_then(Result::ok);
+        if let Some(path) = target_path {
+            let _ = handle.dispatch_action(Action::Activate { path });
+            self.shared.borrow_mut().collect();
+        }
+    }
+
     fn follow_window(&mut self, event: &WindowEvent) {
         if !matches!(
             event,
@@ -369,6 +400,15 @@ impl ApplicationHandler for App<'_> {
     }
     fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
         self.undecorate_once();
+        if let WindowEvent::KeyboardInput { event: key, .. } = &event
+            && key.state == ElementState::Pressed
+            && !key.repeat
+            && is_escape(key)
+        {
+            self.handle_escape();
+            self.tick(event_loop);
+            return;
+        }
         if self.caption_pointer(&event) {
             self.tick(event_loop);
             return;
