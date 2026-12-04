@@ -17,16 +17,42 @@ pub struct SegmentSubjectRequest {
 }
 
 fn normalize_comparison_path(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    for ch in path.chars() {
-        let normalized = if ch == '\\' { '/' } else { ch };
-        if normalized == '/' && out.ends_with('/') {
-            continue;
+    let slash_normalized: String = path
+        .chars()
+        .map(|ch| if ch == '\\' { '/' } else { ch })
+        .collect();
+    let bytes = slash_normalized.as_bytes();
+    let (prefix, rest, lowercase) = if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes[2] == b'/'
+    {
+        (&slash_normalized[..3], &slash_normalized[3..], true)
+    } else if let Some(stripped) = slash_normalized.strip_prefix('/') {
+        ("/", stripped, false)
+    } else {
+        ("", slash_normalized.as_str(), false)
+    };
+
+    let mut stack: Vec<&str> = Vec::new();
+    for segment in rest.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                if !prefix.is_empty() || stack.last().is_some_and(|last| *last != "..") {
+                    stack.pop();
+                } else {
+                    stack.push("..");
+                }
+            }
+            _ => stack.push(segment),
         }
-        out.push(normalized);
     }
-    let bytes = out.as_bytes();
-    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/' {
+
+    let mut out = String::with_capacity(prefix.len() + rest.len());
+    out.push_str(prefix);
+    out.push_str(&stack.join("/"));
+    if lowercase {
         out.make_ascii_lowercase();
     }
     out
@@ -124,9 +150,52 @@ mod tests {
             normalize_comparison_path(r"C:\tmp\a.png"),
             normalize_comparison_path(r"C:\tmp\A.PNG")
         );
+        assert_eq!(
+            normalize_comparison_path(r"C:\tmp\a.png"),
+            normalize_comparison_path(r"C:\tmp\.\a.png")
+        );
+        assert_eq!(
+            normalize_comparison_path(r"C:\tmp\a.png"),
+            normalize_comparison_path(r"C:\tmp\sub\..\a.png")
+        );
+        assert_eq!(
+            normalize_comparison_path(r"C:\..\a.png"),
+            normalize_comparison_path(r"C:\a.png")
+        );
+        assert_eq!(
+            normalize_comparison_path("/tmp/a.png"),
+            normalize_comparison_path("/tmp/sub/../a.png")
+        );
+        assert_eq!(
+            normalize_comparison_path("/../a.png"),
+            normalize_comparison_path("/a.png")
+        );
         assert_ne!(
             normalize_comparison_path("/tmp/a.png"),
             normalize_comparison_path("/tmp/A.PNG")
+        );
+        assert_ne!(
+            normalize_comparison_path("/tmp/a.png"),
+            normalize_comparison_path("/tmp/sub/../A.PNG")
+        );
+
+        let mut dot_local = valid.clone();
+        dot_local.output_mask_path = base.join(".").join("src.png").to_string_lossy().into();
+        assert_eq!(
+            dot_local.validate().unwrap_err(),
+            "Output mask must be a distinct new .png path"
+        );
+
+        let mut dotdot_local = valid.clone();
+        dotdot_local.output_mask_path = base
+            .join("sub")
+            .join("..")
+            .join("src.png")
+            .to_string_lossy()
+            .into();
+        assert_eq!(
+            dotdot_local.validate().unwrap_err(),
+            "Output mask must be a distinct new .png path"
         );
 
         if is_absolute_local_path(r"C:\tmp\a.png") {
@@ -143,6 +212,32 @@ mod tests {
             case_variant.output_mask_path = r"C:\tmp\A.PNG".into();
             assert_eq!(
                 case_variant.validate().unwrap_err(),
+                "Output mask must be a distinct new .png path"
+            );
+
+            let mut dot_variant = valid.clone();
+            dot_variant.source_path = r"C:\tmp\a.png".into();
+            dot_variant.output_mask_path = r"C:\tmp\.\a.png".into();
+            assert_eq!(
+                dot_variant.validate().unwrap_err(),
+                "Output mask must be a distinct new .png path"
+            );
+
+            let mut dotdot_variant = valid.clone();
+            dotdot_variant.source_path = r"C:\tmp\a.png".into();
+            dotdot_variant.output_mask_path = r"C:\tmp\sub\..\a.png".into();
+            assert_eq!(
+                dotdot_variant.validate().unwrap_err(),
+                "Output mask must be a distinct new .png path"
+            );
+        }
+
+        if is_absolute_local_path("/tmp/a.png") {
+            let mut posix_dotdot = valid.clone();
+            posix_dotdot.source_path = "/tmp/a.png".into();
+            posix_dotdot.output_mask_path = "/tmp/sub/../a.png".into();
+            assert_eq!(
+                posix_dotdot.validate().unwrap_err(),
                 "Output mask must be a distinct new .png path"
             );
         }

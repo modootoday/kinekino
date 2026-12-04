@@ -164,6 +164,9 @@ fn separator_and_case_equivalent_same_paths_are_refused_with_exit_2() {
     for (src, out) in [
         (r"C:\tmp\a.png", "C:/tmp/a.png"),
         (r"C:\tmp\a.png", r"C:\tmp\A.PNG"),
+        (r"C:\tmp\a.png", r"C:\tmp\.\a.png"),
+        (r"C:\tmp\a.png", r"C:\tmp\sub\..\a.png"),
+        ("/tmp/a.png", "/tmp/sub/../a.png"),
     ] {
         let (code, response) = segment(json!({
             "source_path": src,
