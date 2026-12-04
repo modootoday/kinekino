@@ -12,6 +12,7 @@ native-proposal-window = ["kinekino-host/native-proposal-window"]
 test-support = ["kinekino-host/test-support"]
 source-adapter-test-support = ["kinekino-host/source-adapter-test-support"]
 worker-ipc = ["kinekino-host/worker-ipc"]
+window-gpu = ["kinekino-player-ui/window-gpu"]
 
 [dependencies]
 kinekino-browser.workspace = true
