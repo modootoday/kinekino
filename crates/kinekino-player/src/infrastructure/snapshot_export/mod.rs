@@ -8,6 +8,12 @@ pub(crate) fn inspect_static_png(
 ) -> Result<(u32, u32), crate::application::api::ApiError> {
     raster::inspect_static_png(bytes)
 }
+pub(crate) fn inspect_static_png_with_pixel_bytes(
+    bytes: &[u8],
+    max_bytes_per_pixel: u64,
+) -> Result<(u32, u32), crate::application::api::ApiError> {
+    raster::inspect_static_png_with_pixel_bytes(bytes, max_bytes_per_pixel)
+}
 #[cfg(test)]
 mod tests;
 use crate::{

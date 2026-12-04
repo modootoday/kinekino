@@ -26,6 +26,7 @@ mod project_schema;
 mod projects;
 pub mod queries;
 pub(crate) mod schema;
+mod segment_subject;
 mod snapshot_export;
 #[cfg(test)]
 mod tests;
@@ -84,6 +85,7 @@ pub struct PlayerSdk<
     storage: S,
     frame_capture: D,
     snapshot_export: Option<std::sync::Arc<snapshot_export::SnapshotPort>>,
+    subject_segmentation: Option<std::sync::Arc<segment_subject::SegmentPort>>,
     card_export:
         Option<std::sync::Arc<dyn crate::application::proposals::card_export::CardImagePort>>,
     skip_host: std::sync::Arc<dyn crate::application::skip_segments::host::SkipHostApi>,
@@ -140,6 +142,7 @@ impl<S: SubtitleStorage> PlayerSdk<S> {
             storage,
             frame_capture: UnavailableFrameCapture,
             snapshot_export: None,
+            subject_segmentation: None,
             card_export: None,
             card_project_store: None,
             asset_project_store: None,
@@ -191,6 +194,7 @@ impl<
             storage: self.storage,
             frame_capture,
             snapshot_export: self.snapshot_export,
+            subject_segmentation: self.subject_segmentation,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status: self.playback_status,
@@ -226,6 +230,7 @@ impl<
             storage: self.storage,
             frame_capture: self.frame_capture,
             snapshot_export: self.snapshot_export,
+            subject_segmentation: self.subject_segmentation,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status,
@@ -261,6 +266,7 @@ impl<
             storage: self.storage,
             frame_capture: self.frame_capture,
             snapshot_export: self.snapshot_export,
+            subject_segmentation: self.subject_segmentation,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status: self.playback_status,
@@ -293,6 +299,7 @@ impl<
             storage: self.storage,
             frame_capture: self.frame_capture,
             snapshot_export: self.snapshot_export,
+            subject_segmentation: self.subject_segmentation,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status: self.playback_status,
@@ -369,6 +376,13 @@ impl<
         port: impl crate::application::snapshot_export::SnapshotExportPort + Send + Sync + 'static,
     ) -> Self {
         self.snapshot_export = Some(std::sync::Arc::new(port));
+        self
+    }
+    pub fn with_subject_segmentation(
+        mut self,
+        port: impl crate::application::segment_subject::SubjectSegmentationPort + Send + Sync + 'static,
+    ) -> Self {
+        self.subject_segmentation = Some(std::sync::Arc::new(port));
         self
     }
     pub fn with_project_store(
@@ -567,6 +581,12 @@ impl<
             if request.command == "schema" && request.payload["command"] == snapshot_export::COMMAND {
                 return snapshot_export::schema(&request, self.snapshot_export.is_some());
             }
+            if request.command == segment_subject::COMMAND {
+                return segment_subject::execute(&request, self.subject_segmentation.as_deref());
+            }
+            if request.command == "schema" && request.payload["command"] == segment_subject::COMMAND {
+                return segment_subject::schema(&request, self.subject_segmentation.is_some());
+            }
             if episode_transition::is_command(&request.command) {
                 let transitions = self.episode_transitions.as_ref().ok_or_else(|| {
                     ApiError::new(ErrorCode::Unsupported, "Explicit combined playback host unavailable")
@@ -755,6 +775,7 @@ impl<
                     crate::application::proposals::card_export::schema::capabilities(&mut value,self.card_export.is_some()&&self.proposal_store.available());
                     crate::application::skip_segments::host::schema::capabilities_with_export(&mut value,self.skip_host.capability(),self.skip_host.export_capability());
                     snapshot_export::capabilities(&mut value, self.snapshot_export.is_some());
+                    segment_subject::capabilities(&mut value, self.subject_segmentation.is_some());
                     episode_transition::capabilities(&mut value, self.episode_transitions.is_some());
                     if let Some(sessions) = &self.episode_playback {
                         native_session::capabilities(&mut value, sessions.capture_frame_available(), sessions.options_available());

@@ -7,13 +7,28 @@ pub const MAX_FRAME_PNG_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_CAPTURE_TIMEOUT_MS: u64 = 120_000;
 
 pub fn is_absolute_local_path(path: &str) -> bool {
-    std::path::Path::new(path).is_absolute()
-        && !path.starts_with("\\\\")
-        && !path.contains('\0')
-        && !path
+    if path.contains('\0')
+        || path.starts_with("//")
+        || path.starts_with("\\\\")
+        || path.starts_with("/\\")
+        || path.starts_with("\\/")
+        || path.starts_with('\\')
+        || path
             .chars()
             .enumerate()
             .any(|(index, c)| c == ':' && index != 1)
+    {
+        return false;
+    }
+    let parsed = std::path::Path::new(path);
+    if !parsed.is_absolute() {
+        return false;
+    }
+    !matches!(
+        parsed.components().next(),
+        Some(std::path::Component::Prefix(prefix))
+            if !matches!(prefix.kind(), std::path::Prefix::Disk(_))
+    )
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -63,10 +78,17 @@ mod tests {
             "file:///tmp/video.mp4",
             "concat:a.mp4|b.mp4",
             r"\\host\share\v.mp4",
+            "//server/share/a.mp4",
+            "//127.0.0.1/share/a.mp4",
+            "//?/UNC/localhost/share/a.mp4",
+            "//./NUL.mp4",
+            r"/\server\share\a.mp4",
+            r"\/server/share/a.mp4",
+            r"\server\share\a.mp4",
             "relative.mp4",
         ] {
             request.source_path = source.into();
-            assert!(request.validate().is_err());
+            assert!(request.validate().is_err(), "accepted {source}");
         }
         request.source_path = base.join("playlist.m3u8").to_string_lossy().into();
         assert!(request.validate().is_err());

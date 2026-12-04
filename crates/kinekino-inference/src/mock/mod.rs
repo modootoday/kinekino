@@ -65,14 +65,50 @@ pub fn reference_output(request: &InferenceRequest) -> Output {
         InferenceRequest::Ocr { .. } => Output::Ocr {
             text: "TITLE".into(),
         },
-        InferenceRequest::SegmentSubject { .. } => Output::SegmentSubject {
-            mask_png: vec![0x89, b'P', b'N', b'G'],
+        InferenceRequest::SegmentSubject { image, .. } => Output::SegmentSubject {
+            mask_png: mock_mask_png(image),
         },
         InferenceRequest::Generate { .. } => Output::Generate { text: "ok".into() },
         InferenceRequest::Embed { .. } => Output::Embed {
             vector: vec![0.25, 0.5, 0.25],
         },
     }
+}
+
+fn mock_mask_png(image: &[u8]) -> Vec<u8> {
+    let (w, h) = match png::Decoder::new(std::io::Cursor::new(image)).read_info() {
+        Ok(reader)
+            if reader.info().width > 0
+                && reader.info().height > 0
+                && u64::from(reader.info().width)
+                    .checked_mul(u64::from(reader.info().height))
+                    .is_some_and(|n| n <= 3840 * 2160) =>
+        {
+            (reader.info().width, reader.info().height)
+        }
+        _ => (4, 4),
+    };
+    let mut pixels = vec![0u8; (w as usize) * (h as usize)];
+    if w >= 4 && h >= 4 {
+        for y in (h / 4)..((3 * h) / 4) {
+            for x in (w / 4)..((3 * w) / 4) {
+                pixels[(y as usize) * (w as usize) + (x as usize)] = 255;
+            }
+        }
+    } else if !pixels.is_empty() {
+        pixels[0] = 255;
+    }
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, w, h);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(png::BitDepth::Eight);
+        if let Ok(mut writer) = encoder.write_header() {
+            let _ = writer.write_image_data(&pixels);
+            let _ = writer.finish();
+        }
+    }
+    out
 }
 
 impl InferenceBackend for MockBackend {

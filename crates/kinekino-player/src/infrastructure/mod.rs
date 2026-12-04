@@ -51,6 +51,7 @@ pub mod review_content_classification;
 pub mod review_runtime;
 pub mod review_source;
 pub mod review_startup_settings;
+pub mod segment_subject;
 pub mod skip_session_identity;
 pub mod snapshot_export;
 pub mod speaker_annotation_files;

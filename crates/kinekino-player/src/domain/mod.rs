@@ -27,6 +27,7 @@ pub mod model_catalog;
 pub mod product;
 pub mod projects;
 pub mod proposals;
+pub mod segment_subject;
 pub mod skip_segments;
 pub mod snapshot_export;
 pub mod speaker_annotations;

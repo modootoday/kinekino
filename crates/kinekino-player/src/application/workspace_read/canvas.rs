@@ -1,15 +1,15 @@
 use super::{AssetReference, ReadOrigin, ReadState};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Integer coordinates in the source canvas, independent of screen zoom or DPI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PixelPoint {
     pub x: i32,
     pub y: i32,
 }
 
 /// Source-canvas placement; width and height describe the placed asset size.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PixelBounds {
     pub x: i32,
     pub y: i32,
@@ -17,7 +17,7 @@ pub struct PixelBounds {
     pub height: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CanvasViewMode {
     Original,

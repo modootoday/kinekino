@@ -25,6 +25,7 @@ kinekino-media-contracts.workspace = true
 kinekino-card-render = { workspace = true, optional = true }
 ttf-parser = { workspace = true, optional = true, features = ["std"] }
 kinekino-subtitles.workspace = true
+kinekino-inference.workspace = true
 kinekino-jobs.workspace = true
 kinekino-vad.workspace = true
 kinekino-vad-executor.workspace = true

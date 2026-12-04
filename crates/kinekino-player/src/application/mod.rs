@@ -30,6 +30,7 @@ pub mod proposals;
 pub mod review_playback;
 pub mod review_source;
 pub mod sdk_execution;
+pub mod segment_subject;
 pub mod session;
 pub mod skip_segments;
 pub mod snapshot_export;

@@ -1,8 +1,8 @@
 use super::{AssetReference, PixelPoint, ReadOrigin, ReadState};
 use crate::domain::api_values::DecimalU64;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MaskReviewState {
     Unreviewed,
@@ -10,7 +10,7 @@ pub enum MaskReviewState {
     Confirmed,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubjectMask {
     pub track_id: String,
     pub polygon_px: Option<Vec<PixelPoint>>,

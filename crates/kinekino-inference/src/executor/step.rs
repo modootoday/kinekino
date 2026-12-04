@@ -50,14 +50,18 @@ pub(super) fn consent(
     }
 }
 
-/// Runs one guarded call and records its cost.
-pub(super) fn call(
+/// Runs one guarded call and records its cost only if `validate` succeeds.
+pub(super) fn call_and_validate<T, F>(
     backend: &mut dyn InferenceBackend,
     guard: &mut CostGuard,
     job: &TranscribeJob<'_>,
     request: &InferenceRequest,
     cancel: &dyn Fn() -> bool,
-) -> Result<InferenceResponse, Stop> {
+    validate: F,
+) -> Result<(InferenceResponse, T), Stop>
+where
+    F: FnOnce(&InferenceResponse) -> Result<T, InferenceError>,
+{
     if cancel() {
         return Err(Stop::Error(InferenceError::Cancelled));
     }
@@ -76,13 +80,25 @@ pub(super) fn call(
             response.output.task().name()
         ))));
     }
+    let validated = validate(&response).map_err(Stop::Error)?;
     guard.record(LedgerEntry {
         month: job.month.into(),
         backend: response.provenance.backend.clone(),
         model: response.provenance.model.clone(),
         cost_usd: response.provenance.cost_estimate_usd,
     });
-    Ok(response)
+    Ok((response, validated))
+}
+
+/// Runs one guarded call and records its cost.
+pub(super) fn call(
+    backend: &mut dyn InferenceBackend,
+    guard: &mut CostGuard,
+    job: &TranscribeJob<'_>,
+    request: &InferenceRequest,
+    cancel: &dyn Fn() -> bool,
+) -> Result<InferenceResponse, Stop> {
+    call_and_validate(backend, guard, job, request, cancel, |_| Ok(())).map(|(r, ())| r)
 }
 
 /// Accumulated provenance and cost shared by the executor results.

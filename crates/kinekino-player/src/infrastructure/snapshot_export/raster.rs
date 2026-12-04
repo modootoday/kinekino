@@ -68,6 +68,7 @@ struct DecodedPng {
 }
 fn decode_static(
     bytes: &[u8],
+    max_bytes_per_pixel: u64,
     before_pixels: impl FnOnce(u32, u32) -> Result<(), ApiError>,
 ) -> Result<DecodedPng, ApiError> {
     if bytes.len() as u64 > MAX_FRAME_PNG_BYTES {
@@ -75,7 +76,7 @@ fn decode_static(
     }
     complete_stream(bytes)?;
     let decoded_limit = MAX_FRAME_PIXELS
-        .checked_mul(4)
+        .checked_mul(max_bytes_per_pixel)
         .and_then(|n| usize::try_from(n).ok())
         .ok_or_else(budget)?;
     let mut options = png::DecodeOptions::default();
@@ -120,7 +121,13 @@ fn decode_static(
     })
 }
 pub(super) fn inspect_static_png(bytes: &[u8]) -> Result<(u32, u32), ApiError> {
-    let decoded = decode_static(bytes, |_, _| Ok(()))?;
+    inspect_static_png_with_pixel_bytes(bytes, 4)
+}
+pub(super) fn inspect_static_png_with_pixel_bytes(
+    bytes: &[u8],
+    max_bytes_per_pixel: u64,
+) -> Result<(u32, u32), ApiError> {
+    let decoded = decode_static(bytes, max_bytes_per_pixel, |_, _| Ok(()))?;
     if !matches!(
         decoded.info.bit_depth,
         png::BitDepth::Eight | png::BitDepth::Sixteen
@@ -130,7 +137,7 @@ pub(super) fn inspect_static_png(bytes: &[u8]) -> Result<(u32, u32), ApiError> {
     Ok((decoded.width, decoded.height))
 }
 pub(super) fn crop(bytes: &[u8], crop: PixelCrop) -> Result<CroppedPng, ApiError> {
-    let decoded = decode_static(bytes, |width, height| {
+    let decoded = decode_static(bytes, 4, |width, height| {
         crop.validate_bounds(width, height)
             .map_err(|message| ApiError::new(ErrorCode::InvalidArgument, message))
     })?;
