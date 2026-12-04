@@ -1,6 +1,7 @@
 use super::document_wire::{DOCUMENT_PROTOCOL, DocRequest, DocResponse, PROTOCOL_FIELD};
+use super::sandbox::{PluginSandboxMode, build_policy};
 use super::{DocumentSpec, PluginManifest, integrity, stdio};
-use kinekino_core::platform::process::{Deadline, SpawnRequest};
+use kinekino_core::platform::process::{Deadline, SandboxNetwork, SpawnRequest};
 use kinekino_core::source::document::{
     CatalogError, CatalogFetchPort, CatalogPage, Category, EpisodeDocumentData, ErrorKind,
     LocationRules, PageLocation, Provenance, RawDocument, ResourceKind,
@@ -51,6 +52,7 @@ impl LocationRules for DocumentRules {
 pub struct DocumentPlugin {
     plugin: PluginManifest,
     revision: String,
+    sandbox_mode: PluginSandboxMode,
 }
 
 fn transport(e: impl std::fmt::Display) -> CatalogError {
@@ -60,6 +62,14 @@ fn transport(e: impl std::fmt::Display) -> CatalogError {
 impl DocumentPlugin {
     /// Installs the manifest's location rules (first install wins) and reads the parser revision.
     pub fn open(plugin: PluginManifest) -> Result<Self, CatalogError> {
+        Self::open_with_sandbox_mode(plugin, PluginSandboxMode::Enforced)
+    }
+
+    /// Opens a `document/1` plugin with an explicit sandbox mode (default [`PluginSandboxMode::Enforced`]).
+    pub fn open_with_sandbox_mode(
+        plugin: PluginManifest,
+        sandbox_mode: PluginSandboxMode,
+    ) -> Result<Self, CatalogError> {
         let spec = plugin
             .document
             .clone()
@@ -68,6 +78,7 @@ impl DocumentPlugin {
         let mut this = Self {
             plugin,
             revision: String::new(),
+            sandbox_mode,
         };
         match this.call(&DocRequest::Revision)? {
             DocResponse::Revision(r) => this.revision = r,
@@ -88,6 +99,10 @@ impl DocumentPlugin {
         let (stdin_reader, stdin_writer) = pipe().map_err(transport)?;
         let deadline =
             Deadline::new(Instant::now(), DOC_CALL_TOTAL, DOC_CALL_CLEANUP).map_err(transport)?;
+        let sandbox = match self.sandbox_mode {
+            PluginSandboxMode::Enforced => Some(build_policy(&verified.cwd, SandboxNetwork::None)),
+            PluginSandboxMode::UnsandboxedGranted => None,
+        };
         let mut family = process()
             .spawn(
                 SpawnRequest {
@@ -101,8 +116,7 @@ impl DocumentPlugin {
                     deadline,
                     source: None,
                     fault: None,
-                    // Unsandboxed until the OS sandbox adapters land (ADR 20261109051610).
-                    sandbox: None,
+                    sandbox,
                 },
                 None,
             )

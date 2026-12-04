@@ -5,6 +5,7 @@ pub mod document_wire;
 mod integrity;
 mod manifest;
 mod process;
+mod sandbox;
 mod stdio;
 #[cfg(test)]
 mod tests;
@@ -17,3 +18,7 @@ pub use manifest::{
     Categories, DocumentSpec, MANIFEST_FILE, PluginManifest, Signature, default_dir, discover,
 };
 pub use process::ProcessSource;
+pub use sandbox::{
+    ALLOW_UNSANDBOXED_ENV, PluginSandboxMode, enforcement_label, host_capabilities,
+    mode_for_plugin, parse_unsandboxed_grants, sandbox_status,
+};

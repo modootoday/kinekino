@@ -1,13 +1,16 @@
 //! `kinekino plugins list`: discovered source plugins as JSON (ADR 0011 M3), and the
 //! player's 작품 탐색 catalog over the same plugins.
 use crate::Env;
+use kinekino_core::platform::process::SandboxNetwork;
 use kinekino_core::source::{
     SourceCapability, SourceError, SourceItem, SourceItemKind, SourcePage, SourceProvider,
     SourceRef, StreamCandidate,
 };
 use kinekino_player_ui::Catalog;
-use kinekino_source_host::plugin_host::default_dir;
-use kinekino_source_host::plugin_host::{PluginManifest, ProcessSource, discover};
+use kinekino_source_host::plugin_host::{
+    ALLOW_UNSANDBOXED_ENV, PluginManifest, ProcessSource, default_dir, discover, enforcement_label,
+    host_capabilities, mode_for_plugin, parse_unsandboxed_grants, sandbox_status,
+};
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -23,9 +26,17 @@ pub fn discovered(env: &Env) -> Vec<PluginManifest> {
 pub fn list(env: &Env) -> String {
     let dir = plugin_dir(env);
     let (ok, bad) = dir.as_deref().map(discover).unwrap_or_default();
+    let granted = parse_unsandboxed_grants(env.get(ALLOW_UNSANDBOXED_ENV));
+    let caps = host_capabilities();
     let plugins: Vec<_> = ok
         .iter()
         .map(|p| {
+            let network = if p.document.is_some() && p.source.capabilities.is_empty() {
+                SandboxNetwork::None
+            } else {
+                SandboxNetwork::Any
+            };
+            let sandbox = sandbox_status(&p.source.id, network, &granted, &caps);
             json!({
                 "id": p.source.id,
                 "version": p.source.version,
@@ -34,6 +45,8 @@ pub fn list(env: &Env) -> String {
                 "media_hosts": p.source.media_hosts,
                 "executable": p.executable,
                 "document": p.document.is_some(),
+                "sandbox": sandbox,
+                "unsandboxed_granted": granted.contains(&p.source.id),
             })
         })
         .collect();
@@ -41,7 +54,17 @@ pub fn list(env: &Env) -> String {
         .iter()
         .map(|(f, e)| json!({"manifest": f, "error": e}))
         .collect();
-    json!({"dir": dir, "plugins": plugins, "rejected": rejected}).to_string()
+    json!({
+        "dir": dir,
+        "sandbox_capabilities": {
+            "file_access": enforcement_label(caps.sandbox_file_access),
+            "network": enforcement_label(caps.sandbox_network),
+            "system_calls": enforcement_label(caps.sandbox_system_calls),
+        },
+        "plugins": plugins,
+        "rejected": rejected,
+    })
+    .to_string()
 }
 
 /// 작품 탐색 over the discovered plugins that declare `browse`; one process per call.
@@ -51,10 +74,14 @@ pub struct PluginCatalog {
 
 impl PluginCatalog {
     pub fn discover(env: &Env) -> Self {
+        let granted = parse_unsandboxed_grants(env.get(ALLOW_UNSANDBOXED_ENV));
         let sources = discovered(env)
             .into_iter()
             .filter(|p| p.source.supports(SourceCapability::Browse))
-            .map(ProcessSource::new)
+            .map(|p| {
+                let mode = mode_for_plugin(&p.source.id, &granted);
+                ProcessSource::new_with_sandbox_mode(p, mode)
+            })
             .collect();
         Self { sources }
     }
