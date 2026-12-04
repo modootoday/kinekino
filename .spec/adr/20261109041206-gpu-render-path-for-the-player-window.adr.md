@@ -109,3 +109,7 @@ behind a silent CPU fallback.
 - Reconsider the no-fallback rule if users on supported OSes regularly lack a usable adapter
   and an explicit, reported fallback is requested.
 - Reconsider the Meari dependency rule if Meari stops publishing the GPU renderer.
+
+## Record
+
+- 2026-12-04: Stage 1 window compositing implemented and verified on real Windows 11 GPU hardware (#101, [[evidence:kinekino/20261204044307]]). Added opt-in `window-gpu` Cargo feature (`meari-native/window-gpu`), `RendererChoice::{Cpu, Gpu, GpuAllowSoftware}` (default `Cpu`, zero silent fallback), `kinekino watch --renderer`, and `--smoke` `"renderer"` backend reporting. Real Windows 11 verification: default build refuses `--renderer gpu` pointing to `--renderer cpu`; `--features window-gpu` runs CPU (`actual: "vello-cpu"`, `uploads: 2`, 805 ms) and GPU (`actual: "vello-gpu"`, `adapter: "NVIDIA GeForce RTX 2070 SUPER (DiscreteGpu, Vulkan)"`, `software_fallback: false`, `frames: 2`, 6246 ms).
