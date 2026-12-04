@@ -68,6 +68,8 @@ pub enum Command {
     BrowseBack,
     /// Search the open source for the typed text (검색 button or Enter in the field).
     BrowseSearch(String),
+    /// Retry the current browse listing (or source list on root failure).
+    BrowseRetry,
     /// Switch the browse rows between a list and a grid of tiles.
     BrowseLayout,
     /// Seek target as a 0–1 fraction of the duration.
@@ -149,8 +151,8 @@ fn text(value: Option<&StateValue>) -> String {
 
 fn command(button: &str) -> Command {
     match button {
-        "open" | "menuOpen" | "ctxOpen" => Command::Open,
-        "browse" | "ctxBrowse" => Command::Browse,
+        "open" | "menuOpen" | "ctxOpen" | "browseOpenFile" => Command::Open,
+        "browse" | "ctxBrowse" | "browseToSources" => Command::Browse,
         "previous" | "ctxPrevious" => Command::Previous,
         "playPause" | "ctxPlayPause" => Command::PlayPause,
         "next" | "ctxNext" => Command::Next,
@@ -178,6 +180,7 @@ fn command(button: &str) -> Command {
         "maximize" => Command::Maximize,
         "browseMore" => Command::BrowseMore,
         "browseBack" => Command::BrowseBack,
+        "browseRetry" => Command::BrowseRetry,
         "browseLayout" => Command::BrowseLayout,
         _ => Command::Close,
     }

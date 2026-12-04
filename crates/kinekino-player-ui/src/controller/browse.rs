@@ -41,6 +41,7 @@ impl<E: Engine> Controller<E> {
             return;
         }
         self.trail.clear();
+        self.failed_list = None;
         self.show(BROWSE_TITLE.into(), sources, None);
     }
 
@@ -71,8 +72,12 @@ impl<E: Engine> Controller<E> {
         answer: Result<SourcePage, SourceError>,
     ) {
         let page = match answer {
-            Ok(p) => p,
+            Ok(p) => {
+                self.failed_list = None;
+                p
+            }
             Err(e) => {
+                self.failed_list = Some((level, then));
                 self.view.browse_status = browse_error(&e);
                 self.view.browse_mood = "error";
                 return;
@@ -140,7 +145,17 @@ impl<E: Engine> Controller<E> {
                 };
                 self.list(Level { page: next, ..top }, Then::Page);
             }
+            Command::BrowseRetry => {
+                if let Some((level, then)) = self.failed_list.take() {
+                    self.list(level, then);
+                } else if let Some(top) = self.trail.last().cloned() {
+                    self.list(Level { page: 1, ..top }, Then::Stay);
+                } else {
+                    self.show_sources();
+                }
+            }
             Command::BrowseBack => {
+                self.failed_list = None;
                 if self.trail.pop().is_none() {
                     self.view.browsing = false;
                     return;

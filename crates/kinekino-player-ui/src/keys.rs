@@ -1,7 +1,7 @@
 //! Window keyboard shortcuts, by physical key so a Korean IME layout still matches.
 use crate::controller::{SEEK_STEP_1, SEEK_STEP_2, SEEK_STEP_3, SEEK_STEP_4};
 use crate::session::Command;
-use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
 /// The command a key press asks for (start screen hint: `Ctrl+O로 파일 열기`).
 /// Cmd+O counts on macOS; Space plays/pauses, F toggles and Esc leaves fullscreen.
@@ -73,4 +73,61 @@ pub fn shortcut(mods: ModifiersState, key: PhysicalKey, repeat: bool) -> Option<
         PhysicalKey::Code(KeyCode::KeyP) if plain => Some(Command::TogglePlaylist),
         _ => None,
     }
+}
+
+/// Maps a winit logical key (used when synthetic/IME input reports `PhysicalKey::Unidentified`)
+/// to its corresponding `KeyCode`.
+pub fn logical_key_code(key: &Key) -> Option<KeyCode> {
+    match key {
+        Key::Named(NamedKey::Escape) => Some(KeyCode::Escape),
+        Key::Named(NamedKey::Enter) => Some(KeyCode::Enter),
+        Key::Named(NamedKey::Tab) => Some(KeyCode::Tab),
+        Key::Named(NamedKey::ArrowUp) => Some(KeyCode::ArrowUp),
+        Key::Named(NamedKey::ArrowDown) => Some(KeyCode::ArrowDown),
+        Key::Named(NamedKey::ArrowLeft) => Some(KeyCode::ArrowLeft),
+        Key::Named(NamedKey::ArrowRight) => Some(KeyCode::ArrowRight),
+        Key::Named(NamedKey::PageUp) => Some(KeyCode::PageUp),
+        Key::Named(NamedKey::PageDown) => Some(KeyCode::PageDown),
+        Key::Named(NamedKey::Home) => Some(KeyCode::Home),
+        Key::Named(NamedKey::End) => Some(KeyCode::End),
+        Key::Named(NamedKey::Backspace) => Some(KeyCode::Backspace),
+        Key::Named(NamedKey::F10) => Some(KeyCode::F10),
+        Key::Named(NamedKey::ContextMenu) => Some(KeyCode::ContextMenu),
+        Key::Character(s) => match s.as_str() {
+            " " => Some(KeyCode::Space),
+            "o" | "O" => Some(KeyCode::KeyO),
+            "f" | "F" => Some(KeyCode::KeyF),
+            "c" | "C" => Some(KeyCode::KeyC),
+            "x" | "X" => Some(KeyCode::KeyX),
+            "z" | "Z" => Some(KeyCode::KeyZ),
+            "m" | "M" => Some(KeyCode::KeyM),
+            "s" | "S" => Some(KeyCode::KeyS),
+            "a" | "A" => Some(KeyCode::KeyA),
+            "l" | "L" => Some(KeyCode::KeyL),
+            "p" | "P" => Some(KeyCode::KeyP),
+            "[" | "{" => Some(KeyCode::BracketLeft),
+            "]" | "}" => Some(KeyCode::BracketRight),
+            "\\" | "|" => Some(KeyCode::Backslash),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Resolves a shortcut using `physical` first and falling back to `logical` when unidentified;
+/// also maps `Shift+F10` / `ContextMenu` to `Command::ContextMenu(0.0, 0.0)`.
+pub fn shortcut_event(
+    mods: ModifiersState,
+    physical: Option<KeyCode>,
+    logical: Option<&Key>,
+    repeat: bool,
+) -> Option<Command> {
+    let code = physical.or_else(|| logical.and_then(logical_key_code))?;
+    if !repeat
+        && ((code == KeyCode::F10 && mods == ModifiersState::SHIFT)
+            || (code == KeyCode::ContextMenu && mods.is_empty()))
+    {
+        return Some(Command::ContextMenu(0.0, 0.0));
+    }
+    shortcut(mods, PhysicalKey::Code(code), repeat)
 }

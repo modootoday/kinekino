@@ -18,8 +18,8 @@ pub use controller::{
     SEEK_STEP_3, SEEK_STEP_4, SPEED_MAX, SPEED_MIN, SPEED_STEP, TRANSPORT_HEIGHT_PX, VOLUME_STEP,
     siblings,
 };
-pub use keys::shortcut;
-pub use menu::{CONTEXT_MENU_SIZE, context_anchor};
+pub use keys::{shortcut, shortcut_event};
+pub use menu::{CONTEXT_MENU_SIZE, ContextPlacement, context_anchor, context_layout};
 pub use session::{Command, Mockup, Session, VIEWPORT, activate, clock, meari_props, path_of};
 pub use source::{PRODUCT, PlaylistItem, View};
 pub use texture::{VIDEO_ID, VideoTexture};

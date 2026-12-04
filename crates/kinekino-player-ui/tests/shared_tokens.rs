@@ -294,3 +294,45 @@ fn viewing_css_bounds_start_content_and_status_width_to_prevent_vertical_wrap() 
         layout.size.height
     );
 }
+
+fn strip_css_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        if let Some(end) = rest[start + 2..].find("*/") {
+            rest = &rest[start + 2 + end + 2..];
+        } else {
+            return out;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[test]
+fn player_css_has_no_banned_hex_or_hardcoded_skip_offset_and_defines_context_icons() {
+    let live = strip_css_comments(PLAYER_CSS);
+    for banned in ["#383b42", "#1b1e22", "#2f2a23", "#34363a", "48px"] {
+        assert!(
+            !live.contains(banned),
+            "player.css must not contain hardcoded/banned value {banned}"
+        );
+    }
+    for icon in [
+        "minus",
+        "plus",
+        "back",
+        "forward",
+        "refresh",
+        "clip",
+        "segments",
+        "eraser",
+        "track-audio",
+    ] {
+        assert!(
+            PLAYER_CSS.contains(&format!(".aw-icon-{icon}")),
+            "player.css missing .aw-icon-{icon}"
+        );
+    }
+}

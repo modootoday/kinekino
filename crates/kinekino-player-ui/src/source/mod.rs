@@ -29,18 +29,20 @@ fn icon_button(id: &str, label: &str, icon: &str, extra: &str) -> String {
 /// TSX for a window with `episodes` fixed rows.
 pub fn build(episodes: &[PlaylistItem]) -> String {
     let mut types = String::from(
-        "context: string; title: string; work: string; status: string; statusClass: string; notice: string; noNotice: boolean; noSkipOffer: boolean; hasMedia: boolean; noMedia: boolean; hideStart: boolean; noBrowse: boolean; noBrowsePlugin: boolean; browseClass: string; browseHeading: string; browseStatus: string; browseStatusClass: string; noBrowseStatus: boolean; noBrowseMore: boolean; noBrowseSearch: boolean; searchClass: string; rowsClass: string; layoutIcon: string; layoutLabel: string; fullscreen: boolean; panelOpen: boolean; noWork: boolean; noMenu: boolean; noContextMenu: boolean; contextMenuStyle: string; menuPanelLabel: string; subtitle1: string; subtitle2: string; noSubtitle: boolean; noSubtitle2: boolean; rootClass: string; stageClass: string; frameClass: string; transportClass: string; playIcon: string; playLabel: string; volumeIcon: string; maximizeIcon: string; maximizeLabel: string; fullscreenLabel: string; position: string; duration: string; seek: string; volume: string;",
+        "context: string; title: string; work: string; status: string; statusClass: string; notice: string; noNotice: boolean; noSkipOffer: boolean; hasMedia: boolean; noMedia: boolean; hideStart: boolean; noBrowse: boolean; noBrowsePlugin: boolean; browseClass: string; browseHeading: string; browseStatus: string; browseStatusClass: string; noBrowseStatus: boolean; noBrowseMore: boolean; noBrowseLayout: boolean; noBrowseLists: boolean; noBrowseActions: boolean; noBrowseEmptyAction: boolean; noBrowseErrorAction: boolean; noBrowseSearch: boolean; searchClass: string; browseTab: string; browseSearchTab: string; browseLayoutTab: string; browseMoreTab: string; browseEmptyTab: string; browseErrorTab: string; panelTab: string; menuTab: string; contextTab: string; ctxAutoNextClass: string; rowsClass: string; layoutIcon: string; layoutLabel: string; fullscreen: boolean; panelOpen: boolean; noWork: boolean; noMenu: boolean; noContextMenu: boolean; autoNext: boolean; contextMenuStyle: string; menuPanelLabel: string; subtitle1: string; subtitle2: string; noSubtitle: boolean; noSubtitle2: boolean; rootClass: string; stageClass: string; frameClass: string; transportClass: string; playIcon: string; playLabel: string; volumeIcon: string; maximizeIcon: string; maximizeLabel: string; fullscreenLabel: string; position: string; duration: string; seek: string; volume: string;",
     );
     let mut state = String::new();
     let mut rows = String::new();
     let mut browse_rows = String::new();
     for i in 0..BROWSE_ROWS {
-        types.push_str(&format!(" brText{i}: string; noBr{i}: boolean;"));
+        types.push_str(&format!(
+            " brText{i}: string; noBr{i}: boolean; brTab{i}: string;"
+        ));
         state.push_str(&format!(
             "  const [br{i}Count, setbr{i}Count] = useState(0);\n"
         ));
         browse_rows.push_str(&format!(
-            "<button id=\"br{i}\" className=\"aw-button aw-episode-row\" hidden={{props.noBr{i}}} onClick={{() => setbr{i}Count(p => p + 1)}}><span className=\"aw-episode-row-title\">{{props.brText{i}}}</span></button>\n"
+            "<button id=\"br{i}\" className=\"aw-button aw-episode-row\" hidden={{props.noBr{i}}} tabIndex={{props.brTab{i}}} onClick={{() => setbr{i}Count(p => p + 1)}}><span className=\"kk-grid-thumb\" aria-hidden=\"true\"><span className=\"aw-icon aw-icon-cards\"></span></span><span className=\"aw-episode-row-title\">{{props.brText{i}}}</span></button>\n"
         ));
     }
     for button in BUTTONS {
@@ -54,7 +56,7 @@ pub fn build(episodes: &[PlaylistItem]) -> String {
             "  const [ep{i}Count, setep{i}Count] = useState(0);\n"
         ));
         rows.push_str(&format!(
-            "<button id=\"ep{i}\" role=\"radio\" className=\"aw-button aw-episode-row kk-pl-row\" aria-checked={{props.aria{i}}} aria-current={{props.aria{i}}} onClick={{() => setep{i}Count(p => p + 1)}}><span className=\"kk-pl-mark\"><span className=\"aw-icon aw-icon-play\" aria-hidden=\"true\" hidden={{!props.cur{i}}}></span></span><span className=\"kk-pl-num\">{}</span><span className=\"aw-episode-row-title\">{}</span></button>\n",
+            "<button id=\"ep{i}\" role=\"radio\" className=\"aw-button aw-episode-row kk-pl-row\" tabIndex={{props.panelTab}} aria-checked={{props.aria{i}}} aria-current={{props.aria{i}}} onClick={{() => setep{i}Count(p => p + 1)}}><span className=\"kk-pl-mark\"><span className=\"aw-icon aw-icon-play\" aria-hidden=\"true\" hidden={{!props.cur{i}}}></span></span><span className=\"kk-pl-num\">{}</span><span className=\"aw-episode-row-title\">{}</span></button>\n",
             jsx_text(&e.number),
             jsx_text(&e.title)
         ));
@@ -98,7 +100,7 @@ export function KinekinoPlayer(props: Props) {{
           <span className="aw-start-mark" aria-hidden="true"></span>
           <h1 className="aw-start-title">{PRODUCT}</h1>
           <div className="aw-start-actions">
-            <button id="open" className="aw-button aw-button-outline-accent" {c_open}><span className="aw-icon aw-icon-folder" aria-hidden="true"></span>파일 열기</button>
+            <button id="open" className="aw-button aw-button-primary" {c_open}><span className="aw-icon aw-icon-folder" aria-hidden="true"></span>파일 열기</button>
             <button id="browse" className="aw-button" hidden={{props.noBrowsePlugin}} {c_browse}><span className="aw-icon aw-icon-search" aria-hidden="true"></span>작품 탐색</button>
           </div>
           <p className="aw-start-shortcut">Ctrl+O로 파일 열기</p>
@@ -108,11 +110,16 @@ export function KinekinoPlayer(props: Props) {{
       <section id="browseView" className={{props.browseClass}} aria-label="작품 탐색" aria-hidden={{props.noBrowse}}>
         <div className="aw-catalog-browser kk-browse-panel">
           <div className="aw-episode-heading"><h2>{{props.browseHeading}}</h2><div className="kk-heading-actions">{browse_layout}{browse_back}</div></div>
-          <div className={{props.searchClass}} role="search"><input id="browseQuery" className="aw-text-input" type="text" disabled={{props.noBrowseSearch}} aria-label="검색어" placeholder="검색어" value={{queryAt}} onChange={{event => setQueryAt(event.currentTarget.value)}}/><button id="browseSearch" className="aw-button" disabled={{props.noBrowseSearch}} {c_browse_search}><span className="aw-icon aw-icon-search" aria-hidden="true"></span>검색</button></div>
+          <div className={{props.searchClass}} role="search"><input id="browseQuery" className="aw-text-input" type="text" disabled={{props.noBrowseSearch}} tabIndex={{props.browseSearchTab}} aria-label="검색어" placeholder="검색어" value={{queryAt}} onChange={{event => setQueryAt(event.currentTarget.value)}}/><button id="browseSearch" className="aw-button" disabled={{props.noBrowseSearch}} tabIndex={{props.browseSearchTab}} {c_browse_search}><span className="aw-icon aw-icon-search" aria-hidden="true"></span>검색</button></div>
           <p id="browseStatus" className={{props.browseStatusClass}} role="status" hidden={{props.noBrowseStatus}}>{{props.browseStatus}}</p>
-          <div id="browseLists" className="aw-catalog-lists"><div id="browseRows" className={{props.rowsClass}} role="list" aria-label="목록">
+          <div id="browseActions" className="kk-browse-actions" hidden={{props.noBrowseActions}}>
+            <button id="browseOpenFile" className="aw-button aw-button-primary" hidden={{props.noBrowseEmptyAction}} tabIndex={{props.browseEmptyTab}} {c_browse_open_file}><span className="aw-icon aw-icon-folder" aria-hidden="true"></span>파일 열기…</button>
+            <button id="browseRetry" className="aw-button aw-button-outline-accent" hidden={{props.noBrowseErrorAction}} tabIndex={{props.browseErrorTab}} {c_browse_retry}><span className="aw-icon aw-icon-refresh" aria-hidden="true"></span>다시 시도</button>
+            <button id="browseToSources" className="aw-button" hidden={{props.noBrowseErrorAction}} tabIndex={{props.browseErrorTab}} {c_browse_to_sources}><span className="aw-icon aw-icon-back" aria-hidden="true"></span>소스 목록으로</button>
+          </div>
+          <div id="browseLists" className="aw-catalog-lists" hidden={{props.noBrowseLists}}><div id="browseRows" className={{props.rowsClass}} role="list" aria-label="목록">
 {browse_rows}          </div></div>
-          <button id="browseMore" className="aw-button" hidden={{props.noBrowseMore}} {c_browse_more}>더 보기</button>
+          <button id="browseMore" className="aw-button" hidden={{props.noBrowseMore}} tabIndex={{props.browseMoreTab}} {c_browse_more}>더 보기</button>
         </div>
       </section>
       <aside id="panel" className="aw-episode-panel kk-playlist" aria-label="회차 목록" hidden={{!(props.panelOpen && !props.fullscreen)}}>
@@ -131,7 +138,7 @@ export function KinekinoPlayer(props: Props) {{
           {prev}
           {play}
           {next}
-          <span id="time" className="aw-time-label">{{props.position}} / {{props.duration}}</span>
+          <span id="time" className="aw-time-label"><span className="kk-time-cur">{{props.position}}</span> / <span className="kk-time-dur">{{props.duration}}</span></span>
         </div>
         <div className="aw-transport-group">
           {mute}
@@ -142,9 +149,9 @@ export function KinekinoPlayer(props: Props) {{
           <div className="kk-more">
             {more}
             <div id="menu" className="kk-menu" role="menu" aria-label="더 보기" hidden={{props.noMenu}}>
-              <button id="menuOpen" className="aw-button kk-menu-item" role="menuitem" {c_menu_open}><span className="aw-icon aw-icon-folder" aria-hidden="true"></span>파일 열기…<span className="kk-menu-key">Ctrl+O</span></button>
-              <button id="menuEpisodes" className="aw-button kk-menu-item" role="menuitem" {c_menu_episodes}><span className="aw-icon aw-icon-episodes" aria-hidden="true"></span>{{props.menuPanelLabel}}</button>
-              <button id="menuFullscreen" className="aw-button kk-menu-item" role="menuitem" {c_menu_fullscreen}><span className="aw-icon aw-icon-fullscreen" aria-hidden="true"></span>{{props.fullscreenLabel}}<span className="kk-menu-key">F</span></button>
+              <button id="menuOpen" className="aw-button kk-menu-item" role="menuitem" tabIndex={{props.menuTab}} {c_menu_open}><span className="aw-icon aw-icon-folder" aria-hidden="true"></span>파일 열기…<span className="kk-menu-key">Ctrl+O</span></button>
+              <button id="menuEpisodes" className="aw-button kk-menu-item" role="menuitem" tabIndex={{props.menuTab}} {c_menu_episodes}><span className="aw-icon aw-icon-episodes" aria-hidden="true"></span>{{props.menuPanelLabel}}</button>
+              <button id="menuFullscreen" className="aw-button kk-menu-item" role="menuitem" tabIndex={{props.menuTab}} {c_menu_fullscreen}><span className="aw-icon aw-icon-fullscreen" aria-hidden="true"></span>{{props.fullscreenLabel}}<span className="kk-menu-key">F</span></button>
             </div>
           </div>
           <span className="aw-divider"></span>
@@ -184,15 +191,23 @@ export function KinekinoPlayer(props: Props) {{
         c_browse = click("browse"),
         c_browse_more = click("browseMore"),
         c_browse_search = click("browseSearch"),
+        c_browse_open_file = click("browseOpenFile"),
+        c_browse_retry = click("browseRetry"),
+        c_browse_to_sources = click("browseToSources"),
         c_skip = click("skipSegment"),
         c_clear_skip = click("clearSkip"),
         browse_layout = icon_button(
             "browseLayout",
             "{props.layoutLabel}",
             "{props.layoutIcon}",
-            ""
+            " hidden={props.noBrowseLayout} tabIndex={props.browseLayoutTab}"
         ),
-        browse_back = icon_button("browseBack", "\"뒤로\"", "\"aw-icon aw-icon-close\"", ""),
+        browse_back = icon_button(
+            "browseBack",
+            "\"뒤로\"",
+            "\"aw-icon aw-icon-close\"",
+            " tabIndex={props.browseTab}"
+        ),
         prev = icon_button(
             "previous",
             "\"이전 항목\"",
@@ -229,7 +244,7 @@ export function KinekinoPlayer(props: Props) {{
             "panelClose",
             "\"회차 목록 닫기\"",
             "\"aw-icon aw-icon-close\"",
-            ""
+            " tabIndex={props.panelTab}"
         ),
         empty_row = if episodes.is_empty() {
             "<p className=\"kk-pl-empty\">회차 정보가 없습니다</p>\n".to_owned()
@@ -243,7 +258,7 @@ export function KinekinoPlayer(props: Props) {{
 fn context_items() -> String {
     let item = |id: &str, icon: &str, label: &str, key: &str, extra: &str| {
         format!(
-            "    <button id=\"{id}\" className=\"aw-button kk-menu-item\" role=\"menuitem\"{extra} onClick={{() => set{id}Count(p => p + 1)}}><span className={icon} aria-hidden=\"true\"></span>{label}<span className=\"kk-menu-key\">{key}</span></button>\n"
+            "    <button id=\"{id}\" className=\"aw-button kk-menu-item\" role=\"menuitem\" tabIndex={{props.contextTab}}{extra} onClick={{() => set{id}Count(p => p + 1)}}><span className={icon} aria-hidden=\"true\"></span>{label}<span className=\"kk-menu-key\">{key}</span></button>\n"
         )
     };
     let heading = |text: &str| format!("    <p className=\"kk-menu-heading\">{text}</p>\n");
@@ -286,58 +301,52 @@ fn context_items() -> String {
             "PageDown",
             media,
         ),
-        item(
-            "ctxAutoNext",
-            "\"aw-icon aw-icon-next\"",
-            "자동 다음화",
-            "",
-            "",
-        ),
+        "    <button id=\"ctxAutoNext\" className={props.ctxAutoNextClass} role=\"menuitem\" tabIndex={props.contextTab} aria-checked={props.autoNext} onClick={() => setctxAutoNextCount(p => p + 1)}><span className=\"aw-icon aw-icon-refresh\" aria-hidden=\"true\"></span>자동 다음화<span className=\"kk-menu-key\"></span></button>\n".to_owned(),
         item(
             "ctxSpeedDown",
-            "\"aw-icon aw-icon-previous\"",
+            "\"aw-icon aw-icon-minus\"",
             "속도 느리게",
             "X",
             media,
         ),
         item(
             "ctxSpeedUp",
-            "\"aw-icon aw-icon-next\"",
+            "\"aw-icon aw-icon-plus\"",
             "속도 빠르게",
             "C",
             media,
         ),
         item(
             "ctxSpeedReset",
-            "\"aw-icon aw-icon-play\"",
+            "\"aw-icon aw-icon-refresh\"",
             "속도 1.0×",
             "Z",
             media,
         ),
         item(
             "ctxSeekBack5",
-            "\"aw-icon aw-icon-previous\"",
+            "\"aw-icon aw-icon-back\"",
             "5초 뒤로",
             "←",
             media,
         ),
         item(
             "ctxSeekFwd5",
-            "\"aw-icon aw-icon-next\"",
+            "\"aw-icon aw-icon-forward\"",
             "5초 앞으로",
             "→",
             media,
         ),
         item(
             "ctxSeekBack30",
-            "\"aw-icon aw-icon-previous\"",
+            "\"aw-icon aw-icon-back\"",
             "30초 뒤로",
             "Ctrl+←",
             media,
         ),
         item(
             "ctxSeekFwd30",
-            "\"aw-icon aw-icon-next\"",
+            "\"aw-icon aw-icon-forward\"",
             "30초 앞으로",
             "Ctrl+→",
             media,
@@ -345,28 +354,28 @@ fn context_items() -> String {
         heading("구간"),
         item(
             "ctxMarkSkipStart",
-            "\"aw-icon aw-icon-previous\"",
+            "\"aw-icon aw-icon-clip\"",
             "구간 시작",
             "Ctrl+[",
             media,
         ),
         item(
             "ctxMarkSkipEnd",
-            "\"aw-icon aw-icon-next\"",
+            "\"aw-icon aw-icon-segments\"",
             "구간 끝",
             "Ctrl+]",
             media,
         ),
         item(
             "ctxSkipSegment",
-            "\"aw-icon aw-icon-next\"",
+            "\"aw-icon aw-icon-forward\"",
             "건너뛰기",
             "S",
             media,
         ),
         item(
             "ctxClearSkip",
-            "\"aw-icon aw-icon-close\"",
+            "\"aw-icon aw-icon-eraser\"",
             "구간 지우기",
             "Ctrl+\\",
             media,
@@ -382,7 +391,7 @@ fn context_items() -> String {
         heading("오디오"),
         item(
             "ctxAudio",
-            "\"aw-icon aw-icon-volume\"",
+            "\"aw-icon aw-icon-track-audio\"",
             "오디오 바꾸기",
             "Alt+A",
             media,
@@ -396,7 +405,7 @@ fn context_items() -> String {
         ),
         item(
             "ctxVolumeDown",
-            "\"aw-icon aw-icon-volume-zero\"",
+            "\"aw-icon aw-icon-minus\"",
             "음량 내리기",
             "↓",
             "",

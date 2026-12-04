@@ -108,3 +108,90 @@ fn grid_layout_puts_rows_side_by_side() {
     assert!(b.location.x > a.location.x + a.size.width - 1.0);
     assert!(a.size.height > 40.0, "tiles are taller than list rows");
 }
+
+#[test]
+fn browse_sources_empty_and_error_hide_layout_and_show_recovery_actions() {
+    let hidden = |doc: &meari_native::infrastructure::document::InteractiveDocument, sel: &str| {
+        let base = &*doc.renderer.document;
+        let id = base.query_selector(sel).unwrap().unwrap();
+        base.get_node(id)
+            .unwrap()
+            .attr(blitz_dom::local_name!("hidden"))
+            .is_some()
+    };
+    let sources = View {
+        browsing: true,
+        browse_heading: "작품 탐색".into(),
+        browse_rows: vec!["샘플 소스 A".into()],
+        ..View::default()
+    };
+    let (_, mut doc) = Session::mount(&sources).unwrap();
+    let viewport = doc.viewport.clone();
+    doc.update_module_props(meari_props(&sources)).unwrap();
+    doc.renderer.rasterize(&viewport).unwrap();
+    assert!(hidden(&doc, "#browseLayout"), "sources hides layout toggle");
+    assert!(
+        hidden(&doc, "#browseActions"),
+        "sources hides recovery actions"
+    );
+
+    let empty = View {
+        browsing: true,
+        browse_heading: "작품 탐색".into(),
+        browse_status: "표시할 항목이 없습니다.".into(),
+        browse_mood: "idle",
+        ..View::default()
+    };
+    doc.update_module_props(meari_props(&empty)).unwrap();
+    doc.renderer.rasterize(&viewport).unwrap();
+    assert!(hidden(&doc, "#browseLayout"));
+    assert!(hidden(&doc, "#browseLists"));
+    assert!(!hidden(&doc, "#browseActions"));
+    assert!(!hidden(&doc, "#browseOpenFile"));
+    assert!(hidden(&doc, "#browseRetry"));
+
+    let error = View {
+        browsing: true,
+        browse_heading: "샘플 소스 B".into(),
+        browse_search: true,
+        browse_status: "연결 실패".into(),
+        browse_mood: "error",
+        ..View::default()
+    };
+    doc.update_module_props(meari_props(&error)).unwrap();
+    doc.renderer.rasterize(&viewport).unwrap();
+    assert!(hidden(&doc, "#browseLayout"));
+    assert!(hidden(&doc, "#browseLists"));
+    assert!(!hidden(&doc, "#browseActions"));
+    assert!(!hidden(&doc, "#browseRetry"));
+    assert!(!hidden(&doc, "#browseToSources"));
+    assert!(hidden(&doc, "#browseOpenFile"));
+}
+
+#[test]
+fn browse_sources_list_container_insets_rows_for_focus_outline() {
+    let sources = View {
+        browsing: true,
+        browse_heading: "작품 탐색".into(),
+        browse_rows: vec!["샘플 소스 A".into(), "샘플 소스 B".into()],
+        ..View::default()
+    };
+    let (_, mut doc) = Session::mount(&sources).unwrap();
+    let viewport = doc.viewport.clone();
+    doc.update_module_props(meari_props(&sources)).unwrap();
+    doc.renderer.rasterize(&viewport).unwrap();
+    let base = &*doc.renderer.document;
+    let lists_id = base.query_selector("#browseLists").unwrap().unwrap();
+    let rows_id = base.query_selector("#browseRows").unwrap().unwrap();
+    let br0_id = base.query_selector("#br0").unwrap().unwrap();
+    let lists_layout = base.get_node(lists_id).unwrap().final_layout();
+    let rows_layout = base.get_node(rows_id).unwrap().final_layout();
+    let br0_layout = base.get_node(br0_id).unwrap().final_layout();
+    let left_inset = rows_layout.location.x + br0_layout.location.x;
+    let top_inset = rows_layout.location.y + br0_layout.location.y;
+    let right_inset = lists_layout.size.width - (left_inset + br0_layout.size.width);
+    assert!(
+        left_inset >= 2.0 && top_inset >= 2.0 && right_inset >= 2.0,
+        "#br0 must have >=2px inset inside #browseLists (left={left_inset}, top={top_inset}, right={right_inset}) so 4-sided focus outline is not clipped"
+    );
+}

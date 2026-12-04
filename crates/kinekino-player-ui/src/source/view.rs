@@ -28,6 +28,8 @@ pub struct View {
     pub menu_open: bool,
     /// The right-click menu's top-left corner (document CSS px) while it is open.
     pub context_menu: Option<(f64, f64)>,
+    /// Viewport-clamped max height (CSS px) computed when opening the right-click menu.
+    pub context_menu_max_height: Option<f64>,
     pub controls_visible: bool,
     pub position: f64,
     pub duration: f64,
@@ -81,6 +83,7 @@ impl Default for View {
             panel_open: false,
             menu_open: false,
             context_menu: None,
+            context_menu_max_height: None,
             controls_visible: true,
             position: 0.0,
             duration: 0.0,
@@ -108,7 +111,7 @@ impl Default for View {
 }
 
 /// Fixed buttons whose click counters the host watches (episode rows add `ep{i}`).
-pub const BUTTONS: [&str; 45] = [
+pub const BUTTONS: [&str; 48] = [
     "open",
     "browseSearch",
     "browse",
@@ -129,6 +132,9 @@ pub const BUTTONS: [&str; 45] = [
     "browseBack",
     "browseMore",
     "browseLayout",
+    "browseOpenFile",
+    "browseRetry",
+    "browseToSources",
     "skipSegment",
     "clearSkip",
     "ctxOpen",
@@ -181,6 +187,12 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
         .filter(|l| !l.is_empty())
         .map(str::to_owned)
         .collect();
+    let tab = |visible: bool| Prop::Text(if visible { "0" } else { "-1" }.to_owned());
+    let empty_idle = view.browse_rows.is_empty() && view.browse_mood == "idle";
+    let error_empty = view.browse_rows.is_empty() && view.browse_mood == "error";
+    let browse_search_active = view.browse_search && !error_empty;
+    let browse_layout_visible = view.browse_search && !view.browse_rows.is_empty();
+    let panel_visible = view.panel_open && !view.fullscreen;
     let mut out = BTreeMap::from([
         ("context".to_owned(), Prop::Text(context)),
         ("title".to_owned(), Prop::Text(view.title.clone())),
@@ -236,15 +248,56 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
             Prop::Bool(view.browse_status.is_empty()),
         ),
         ("noBrowseMore".to_owned(), Prop::Bool(!view.browse_more)),
-        ("noBrowseSearch".to_owned(), Prop::Bool(!view.browse_search)),
+        (
+            "noBrowseLayout".to_owned(),
+            Prop::Bool(!browse_layout_visible),
+        ),
+        (
+            "noBrowseLists".to_owned(),
+            Prop::Bool(view.browse_rows.is_empty()),
+        ),
+        (
+            "noBrowseActions".to_owned(),
+            Prop::Bool(!empty_idle && !error_empty),
+        ),
+        ("noBrowseEmptyAction".to_owned(), Prop::Bool(!empty_idle)),
+        ("noBrowseErrorAction".to_owned(), Prop::Bool(!error_empty)),
+        (
+            "noBrowseSearch".to_owned(),
+            Prop::Bool(!browse_search_active),
+        ),
         (
             "searchClass".to_owned(),
-            Prop::Text(if view.browse_search {
+            Prop::Text(if browse_search_active {
                 "kk-browse-search".into()
             } else {
                 "kk-browse-search kk-collapsed".into()
             }),
         ),
+        ("browseTab".to_owned(), tab(view.browsing)),
+        (
+            "browseSearchTab".to_owned(),
+            tab(view.browsing && browse_search_active),
+        ),
+        (
+            "browseLayoutTab".to_owned(),
+            tab(view.browsing && browse_layout_visible),
+        ),
+        (
+            "browseMoreTab".to_owned(),
+            tab(view.browsing && view.browse_more),
+        ),
+        (
+            "browseEmptyTab".to_owned(),
+            tab(view.browsing && empty_idle),
+        ),
+        (
+            "browseErrorTab".to_owned(),
+            tab(view.browsing && error_empty),
+        ),
+        ("panelTab".to_owned(), tab(panel_visible)),
+        ("menuTab".to_owned(), tab(view.menu_open)),
+        ("contextTab".to_owned(), tab(view.context_menu.is_some())),
         (
             "rowsClass".to_owned(),
             t(if view.browse_grid {
@@ -277,11 +330,23 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
             "noContextMenu".to_owned(),
             Prop::Bool(view.context_menu.is_none()),
         ),
+        ("autoNext".to_owned(), Prop::Bool(view.auto_next)),
+        (
+            "ctxAutoNextClass".to_owned(),
+            t(if view.auto_next {
+                "aw-button kk-menu-item kk-menu-item-active"
+            } else {
+                "aw-button kk-menu-item"
+            }),
+        ),
         (
             "contextMenuStyle".to_owned(),
             t(&view
                 .context_menu
-                .map(|(x, y)| format!("left: {x:.0}px; top: {y:.0}px;"))
+                .map(|(x, y)| match view.context_menu_max_height {
+                    Some(mh) => format!("left: {x:.0}px; top: {y:.0}px; max-height: {mh:.0}px;"),
+                    None => format!("left: {x:.0}px; top: {y:.0}px;"),
+                })
                 .unwrap_or_default()),
         ),
         ("noWork".to_owned(), Prop::Bool(view.work.is_empty())),
@@ -411,6 +476,7 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
             Prop::Text(row.cloned().unwrap_or_default()),
         );
         out.insert(format!("noBr{i}"), Prop::Bool(row.is_none()));
+        out.insert(format!("brTab{i}"), tab(view.browsing && row.is_some()));
     }
     for i in 0..view.playlist.len() {
         let current = view.current == Some(i);

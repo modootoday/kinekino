@@ -334,6 +334,13 @@ fn more_menu_opens_above_its_button_and_items_act() {
     eprintln!("menu {mx},{my} {mw}x{mh}; more {bx},{by} {bw}");
     assert!(mw >= 200.0 && mh >= 3.0 * 32.0, "menu has room for 3 items");
     assert!(my + mh <= by, "menu sits above the ⋮ button");
+    let (_, seek_y, _, _) = rect("#seek");
+    assert!(
+        my + mh <= seek_y - 4.0,
+        "⋮ menu bottom {} must clear #seek top {} by >= 4px",
+        my + mh,
+        seek_y
+    );
     assert!((mx + mw - (bx + bw)).abs() <= 1.0, "right edges align");
     assert!(mx >= 0.0 && my >= 0.0, "menu inside the window");
     // Items act and close the menu.
@@ -451,4 +458,118 @@ fn auto_next_plays_the_following_item_only_when_enabled() {
     c.apply(Command::ToggleAutoNext);
     assert!(!c.view.auto_next);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn shortcut_event_falls_back_to_logical_key_and_supports_context_menu_keys() {
+    use kinekino_player_ui::shortcut_event;
+    use winit::keyboard::{Key, ModifiersState, NamedKey};
+    let (cmd_esc, cmd_f, cmd_o, cmd_ctx_shift, cmd_ctx_key) = (
+        shortcut_event(
+            ModifiersState::empty(),
+            None,
+            Some(&Key::Named(NamedKey::Escape)),
+            false,
+        ),
+        shortcut_event(
+            ModifiersState::empty(),
+            None,
+            Some(&Key::Character("f".into())),
+            false,
+        ),
+        shortcut_event(
+            ModifiersState::CONTROL,
+            None,
+            Some(&Key::Character("o".into())),
+            false,
+        ),
+        shortcut_event(
+            ModifiersState::SHIFT,
+            None,
+            Some(&Key::Named(NamedKey::F10)),
+            false,
+        ),
+        shortcut_event(
+            ModifiersState::empty(),
+            None,
+            Some(&Key::Named(NamedKey::ContextMenu)),
+            false,
+        ),
+    );
+    assert_eq!(cmd_esc, Some(Command::ExitFullscreen));
+    assert_eq!(cmd_f, Some(Command::ToggleFullscreen));
+    assert_eq!(cmd_o, Some(Command::Open));
+    assert!(matches!(cmd_ctx_shift, Some(Command::ContextMenu(_, _))));
+    assert!(matches!(cmd_ctx_key, Some(Command::ContextMenu(_, _))));
+}
+
+#[test]
+fn hidden_browse_closed_panel_and_closed_menus_have_negative_tabindex() {
+    use kinekino_player_ui::{PlaylistItem, View};
+    let closed = View {
+        has_media: true,
+        playlist: vec![PlaylistItem {
+            number: "01".into(),
+            title: "ep1".into(),
+        }],
+        ..View::default()
+    };
+    let (_, mut doc) = Session::mount(&closed).unwrap();
+    let tabindex = |doc: &meari_native::infrastructure::document::InteractiveDocument,
+                    sel: &str| {
+        let base = &*doc.renderer.document;
+        let id = base.query_selector(sel).unwrap().unwrap();
+        base.get_node(id)
+            .unwrap()
+            .attr(blitz_dom::local_name!("tabindex"))
+            .map(str::to_owned)
+    };
+    for sel in [
+        "#browseQuery",
+        "#browseSearch",
+        "#browseLayout",
+        "#browseBack",
+        "#browseMore",
+        "#br0",
+        "#browseOpenFile",
+        "#browseRetry",
+        "#browseToSources",
+        "#panelClose",
+        "#ep0",
+        "#menuOpen",
+        "#ctxOpen",
+    ] {
+        assert_eq!(
+            tabindex(&doc, sel).as_deref(),
+            Some("-1"),
+            "{sel} must have tabindex=-1 when hidden/closed"
+        );
+    }
+    let open = View {
+        browsing: true,
+        browse_search: true,
+        browse_rows: vec!["Item 1".into()],
+        panel_open: true,
+        menu_open: true,
+        context_menu: Some((40.0, 40.0)),
+        ..closed
+    };
+    doc.update_module_props(meari_props(&open)).unwrap();
+    for sel in [
+        "#browseQuery",
+        "#browseSearch",
+        "#browseLayout",
+        "#browseBack",
+        "#br0",
+        "#panelClose",
+        "#ep0",
+        "#menuOpen",
+        "#ctxOpen",
+    ] {
+        assert_eq!(
+            tabindex(&doc, sel).as_deref(),
+            Some("0"),
+            "{sel} must be focusable (tabindex=0) when visible"
+        );
+    }
 }
