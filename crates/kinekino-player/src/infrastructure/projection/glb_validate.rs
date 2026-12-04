@@ -145,6 +145,9 @@ fn validate_scene_graph(root: &GltfRoot) -> Result<(), String> {
                 || !bounds[1].is_finite()
                 || bounds[0] <= 0.0
                 || bounds[0] > bounds[1]
+                || !(bounds[0] as f32).is_finite()
+                || !(bounds[1] as f32).is_finite()
+                || (bounds[0] as f32) <= 0.0
             {
                 return Err(
                     "metric projection requires units.geometry_unit=meters and valid bounds".into(),
@@ -270,8 +273,12 @@ fn validate_meshes(root: &GltfRoot, bin: &[u8]) -> Result<(usize, usize), String
     let proj = &root.asset.extras.kinekino_projection;
     let z_bounds = match (proj.depth.kind, proj.depth.metric_bounds_meters) {
         (DepthKind::Metric, Some([min_m, max_m])) => {
-            let tol = 1e-4_f32.max((max_m as f32) * 1e-6);
-            Some((-(max_m as f32), -(min_m as f32), tol))
+            let z_min = -(max_m as f32);
+            let z_max = -(min_m as f32);
+            if !z_min.is_finite() || !z_max.is_finite() || z_max >= 0.0 {
+                return Err("metric_bounds_meters outside finite negative f32 range".into());
+            }
+            Some((z_min, z_max))
         }
         _ => None,
     };
@@ -291,9 +298,9 @@ fn validate_meshes(root: &GltfRoot, bin: &[u8]) -> Result<(usize, usize), String
                 return Err("primitive references missing material".into());
             }
             let pos = validate_positions(root, bin, prim.attributes.position)?;
-            if let Some((z_min, z_max, tol)) = z_bounds {
+            if let Some((z_min, z_max)) = z_bounds {
                 for p in &pos {
-                    if p[2] < z_min - tol || p[2] > z_max + tol {
+                    if !p[2].is_finite() || p[2] >= 0.0 || p[2] < z_min || p[2] > z_max {
                         return Err("metric vertex Z outside metric_bounds_meters range".into());
                     }
                 }

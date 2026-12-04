@@ -32,18 +32,13 @@ use std::{
 };
 
 fn dummy_rgba_png(w: u32, h: u32) -> Vec<u8> {
-    let mut out = Vec::new();
-    {
-        let mut enc = png::Encoder::new(&mut out, w, h);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut writer = enc.write_header().unwrap();
-        writer
-            .write_image_data(&vec![200u8; (w as usize) * (h as usize) * 4])
-            .unwrap();
-        writer.finish().unwrap();
-    }
-    out
+    encode_png(
+        w,
+        h,
+        png::ColorType::Rgba,
+        png::BitDepth::Eight,
+        &vec![200u8; (w as usize) * (h as usize) * 4],
+    )
 }
 
 fn test_spec(w: u32, h: u32, holes: crate::domain::projection::HoleReport) -> ProjectionSpec {
@@ -250,13 +245,8 @@ fn read_glb_z_bounds(glb_bytes: &[u8]) -> (f32, f32) {
 
 #[test]
 fn bug1_png_decoders_reject_trailing_bytes_corrupt_iend_crc_apng_and_trns() {
-    let depth = encode_png(
-        2,
-        2,
-        png::ColorType::Grayscale,
-        png::BitDepth::Eight,
-        &[10, 20, 30, 40],
-    );
+    let gray2 = |d: &[u8]| encode_png(2, 2, png::ColorType::Grayscale, png::BitDepth::Eight, d);
+    let depth = gray2(&[10, 20, 30, 40]);
     let mut depth_trailing = depth.clone();
     depth_trailing.extend_from_slice(b"TRAILING_GARBAGE");
     assert!(decode_depth_png(&depth_trailing, 2, 2).is_err());
@@ -269,13 +259,7 @@ fn bug1_png_decoders_reject_trailing_bytes_corrupt_iend_crc_apng_and_trns() {
     let mask_apng = encode_apng_rgba(2, 2, &[255; 16]);
     assert!(decode_mask_alpha(&mask_apng, 2, 2).is_err());
 
-    let mask = encode_png(
-        2,
-        2,
-        png::ColorType::Grayscale,
-        png::BitDepth::Eight,
-        &[0, 255, 255, 0],
-    );
+    let mask = gray2(&[0, 255, 255, 0]);
     let mut mask_trailing = mask.clone();
     mask_trailing.extend_from_slice(b"TRAILING");
     assert!(decode_mask_alpha(&mask_trailing, 2, 2).is_err());
@@ -291,9 +275,9 @@ fn bug1_png_decoders_reject_trailing_bytes_corrupt_iend_crc_apng_and_trns() {
         enc.set_color(png::ColorType::Grayscale);
         enc.set_depth(png::BitDepth::Eight);
         enc.set_trns(vec![0, 0]);
-        let mut writer = enc.write_header().unwrap();
-        writer.write_image_data(&[0, 255, 255, 0]).unwrap();
-        writer.finish().unwrap();
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[0, 255, 255, 0]).unwrap();
+        w.finish().unwrap();
     }
     assert!(decode_mask_alpha(&trns_mask, 2, 2).is_err());
 }
@@ -333,8 +317,7 @@ fn bug2_glb_validator_rejects_broken_links_non_triangle_mode_and_bad_embedded_im
             let offset = bin.len();
             bin.extend_from_slice(&img_bytes);
             let bv = &mut r.buffer_views[r.images[0].buffer_view];
-            bv.byte_offset = offset;
-            bv.byte_length = img_bytes.len();
+            (bv.byte_offset, bv.byte_length) = (offset, img_bytes.len());
         })
     };
     let gray_1x1 = encode_png(
@@ -345,12 +328,8 @@ fn bug2_glb_validator_rejects_broken_links_non_triangle_mode_and_bad_embedded_im
         &[128],
     );
     assert!(parse_and_validate_glb(&replace_img(gray_1x1)).is_err());
-
-    let rgba_1x1 = dummy_rgba_png(1, 1);
-    assert!(parse_and_validate_glb(&replace_img(rgba_1x1)).is_err());
-
-    let apng_4x4 = encode_apng_rgba(4, 4, &[200u8; 4 * 4 * 4]);
-    assert!(parse_and_validate_glb(&replace_img(apng_4x4)).is_err());
+    assert!(parse_and_validate_glb(&replace_img(dummy_rgba_png(1, 1))).is_err());
+    assert!(parse_and_validate_glb(&replace_img(encode_apng_rgba(4, 4, &[200u8; 64]))).is_err());
 
     let mut trailing_4x4 = dummy_rgba_png(4, 4);
     trailing_4x4.extend_from_slice(b"GARBAGE");
@@ -376,33 +355,20 @@ fn bug3_metric_depth_requires_bounds_rejects_conflicts_and_maps_vertex_z_in_mete
     fs::create_dir_all(&root).unwrap();
     let _guard = TempDir(root.clone());
 
-    let rgb_path = root.join("rgb.png");
-    let depth_path = root.join("depth.png");
-    fs::write(
-        &rgb_path,
-        encode_png(
-            4,
-            4,
-            png::ColorType::Rgb,
-            png::BitDepth::Eight,
-            &[120; 4 * 4 * 3],
-        ),
-    )
-    .unwrap();
+    let (rgb_path, depth_path) = (root.join("rgb.png"), root.join("depth.png"));
+    let rgb_png = encode_png(4, 4, png::ColorType::Rgb, png::BitDepth::Eight, &[120; 48]);
     let depth_samples = [
         0u8, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255,
     ];
-    fs::write(
-        &depth_path,
-        encode_png(
-            4,
-            4,
-            png::ColorType::Grayscale,
-            png::BitDepth::Eight,
-            &depth_samples,
-        ),
-    )
-    .unwrap();
+    let d_png = encode_png(
+        4,
+        4,
+        png::ColorType::Grayscale,
+        png::BitDepth::Eight,
+        &depth_samples,
+    );
+    fs::write(&rgb_path, rgb_png).unwrap();
+    fs::write(&depth_path, d_png).unwrap();
 
     let base_req = |depth_source, depth_edit, out_name: &str| PackageProjectionRequest {
         source_rgb_path: rgb_path.to_string_lossy().into_owned(),
@@ -549,4 +515,79 @@ fn bug_b_glb_validator_rejects_empty_mesh_primitives() {
     let base = glb::encode_glb(&mesh, &spec, &dummy_rgba_png(4, 4)).unwrap();
     let empty_prims = mutate_glb(&base, |r, _| r.meshes[0].primitives.clear());
     assert!(parse_and_validate_glb(&empty_prims).is_err());
+}
+
+#[test]
+fn bug_metric_z_rejects_tampered_z_and_f32_overflow_while_allowing_wide_bounds() {
+    use ProjectionGeometryMode::{ConstrainedDepthMesh, LayeredPlanes};
+    let depth = [
+        0.0, 0.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9, 0.9, 1.0, 1.0, 1.0, 1.0,
+    ];
+    let mk_mesh = |mode, bounds| {
+        let edit = DepthEditOptions {
+            plane_count: 4,
+            ..DepthEditOptions::default()
+        };
+        build_projection_mesh(&MeshBuildInput {
+            width_px: 4,
+            height_px: 4,
+            normalized_depth: &depth,
+            mask_alpha: None,
+            edit: &edit,
+            geometry_mode: mode,
+            vertex_budget: 1024,
+            metric_bounds_meters: Some(bounds),
+        })
+    };
+    let mut glb_1m = Vec::new();
+    for bounds in [
+        [0.1, 10_000.0],
+        [0.1, 1_000_000.0],
+        [0.001, 50_000.0],
+        [1e-5, 1e6],
+    ] {
+        for mode in [ConstrainedDepthMesh, LayeredPlanes] {
+            let mesh = mk_mesh(mode, bounds).unwrap();
+            let mut spec = test_spec(4, 4, mesh.holes.clone());
+            spec.units = GeometryUnitsSpec {
+                geometry_unit: "meters".into(),
+                depth_kind: DepthKind::Metric,
+            };
+            (spec.depth.kind, spec.depth.metric_bounds_meters) = (DepthKind::Metric, Some(bounds));
+            let bytes = glb::encode_glb(&mesh, &spec, &dummy_rgba_png(4, 4)).unwrap();
+            parse_and_validate_glb(&bytes).unwrap();
+            if bounds == [0.1, 1_000_000.0] && mode == ConstrainedDepthMesh {
+                glb_1m = bytes;
+            }
+        }
+    }
+    for z_val in [0.0_f32, 0.5, -0.0001, -1_000_000.5] {
+        let tampered = mutate_glb(&glb_1m, |r, bin| {
+            let acc = &mut r.accessors[r.meshes[0].primitives[0].attributes.position];
+            let start = r.buffer_views[acc.buffer_view].byte_offset + acc.byte_offset;
+            bin[start + 8..start + 12].copy_from_slice(&z_val.to_le_bytes());
+            let (mut mn, mut mx) = (f32::INFINITY, f32::NEG_INFINITY);
+            for c in bin[start..start + acc.count * 12].as_chunks::<12>().0 {
+                let z = f32::from_le_bytes([c[8], c[9], c[10], c[11]]);
+                (mn, mx) = (mn.min(z), mx.max(z));
+            }
+            acc.min.as_mut().unwrap()[2] = f64::from(mn);
+            acc.max.as_mut().unwrap()[2] = f64::from(mx);
+        });
+        assert_eq!(
+            parse_and_validate_glb(&tampered).unwrap_err(),
+            "metric vertex Z outside metric_bounds_meters range"
+        );
+    }
+    for bad in [[1.0, 1e40], [1e-50, 10.0]] {
+        assert!(mk_mesh(ConstrainedDepthMesh, bad).is_err());
+        let bad_glb = mutate_glb(&glb_1m, |r, _| {
+            r.asset
+                .extras
+                .kinekino_projection
+                .depth
+                .metric_bounds_meters = Some(bad)
+        });
+        assert!(parse_and_validate_glb(&bad_glb).is_err());
+    }
 }

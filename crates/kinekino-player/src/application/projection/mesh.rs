@@ -42,11 +42,17 @@ pub fn build_projection_mesh(
     input: &MeshBuildInput<'_>,
 ) -> Result<PreparedProjectionMesh, ApiError> {
     if let Some([min_m, max_m]) = input.metric_bounds_meters
-        && (!min_m.is_finite() || !max_m.is_finite() || min_m <= 0.0 || min_m > max_m)
+        && (!min_m.is_finite()
+            || !max_m.is_finite()
+            || min_m <= 0.0
+            || min_m > max_m
+            || !(min_m as f32).is_finite()
+            || !(max_m as f32).is_finite()
+            || (min_m as f32) <= 0.0)
     {
         return Err(ApiError::new(
             ErrorCode::InvalidArgument,
-            "Metric depth bounds must be finite with 0 < min_meters <= max_meters",
+            "Metric depth bounds must be finite positive f32-representable values with min_meters <= max_meters",
         ));
     }
     let total_px = (input.width_px as usize) * (input.height_px as usize);

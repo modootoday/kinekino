@@ -180,9 +180,17 @@ fn validate_png_path(path: &str) -> Result<(), &'static str> {
 }
 
 fn validate_bounds_pair(bounds: [f64; 2]) -> Result<(), &'static str> {
-    if !bounds[0].is_finite() || !bounds[1].is_finite() || bounds[0] <= 0.0 || bounds[0] > bounds[1]
+    if !bounds[0].is_finite()
+        || !bounds[1].is_finite()
+        || bounds[0] <= 0.0
+        || bounds[0] > bounds[1]
+        || !(bounds[0] as f32).is_finite()
+        || !(bounds[1] as f32).is_finite()
+        || (bounds[0] as f32) <= 0.0
     {
-        return Err("Metric depth bounds must be finite with 0 < min_meters <= max_meters");
+        return Err(
+            "Metric depth bounds must be finite positive f32-representable values with min_meters <= max_meters",
+        );
     }
     Ok(())
 }
