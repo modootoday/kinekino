@@ -93,6 +93,13 @@ pub trait AssetClient: ApplicationClient {
             input,
         )
     }
+    fn package_projection(
+        &self,
+        context: RequestContext,
+        input: crate::domain::projection::PackageProjectionRequest,
+    ) -> Result<crate::domain::projection::PackageProjectionReceipt, ApiError> {
+        review_call(self, context, "production.package_projection", input)
+    }
     fn read_review_text_asset(
         &self,
         context: RequestContext,

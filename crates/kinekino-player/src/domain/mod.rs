@@ -25,6 +25,7 @@ pub mod episodes;
 pub mod frame_capture;
 pub mod model_catalog;
 pub mod product;
+pub mod projection;
 pub mod projects;
 pub mod proposals;
 pub mod segment_subject;

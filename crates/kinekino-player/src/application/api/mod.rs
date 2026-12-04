@@ -23,6 +23,7 @@ mod job_schema;
 mod jobs;
 mod native_response_schema;
 mod native_session;
+mod package_projection;
 mod project_schema;
 mod projects;
 pub mod queries;
@@ -88,6 +89,7 @@ pub struct PlayerSdk<
     snapshot_export: Option<std::sync::Arc<snapshot_export::SnapshotPort>>,
     subject_segmentation: Option<std::sync::Arc<segment_subject::SegmentPort>>,
     asset_build: Option<std::sync::Arc<build_assets::BuildPort>>,
+    projection_packaging: Option<std::sync::Arc<package_projection::ProjectionPort>>,
     card_export:
         Option<std::sync::Arc<dyn crate::application::proposals::card_export::CardImagePort>>,
     skip_host: std::sync::Arc<dyn crate::application::skip_segments::host::SkipHostApi>,
@@ -146,6 +148,7 @@ impl<S: SubtitleStorage> PlayerSdk<S> {
             snapshot_export: None,
             subject_segmentation: None,
             asset_build: None,
+            projection_packaging: None,
             card_export: None,
             card_project_store: None,
             asset_project_store: None,
@@ -199,6 +202,7 @@ impl<
             snapshot_export: self.snapshot_export,
             subject_segmentation: self.subject_segmentation,
             asset_build: self.asset_build,
+            projection_packaging: self.projection_packaging,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status: self.playback_status,
@@ -236,6 +240,7 @@ impl<
             snapshot_export: self.snapshot_export,
             subject_segmentation: self.subject_segmentation,
             asset_build: self.asset_build,
+            projection_packaging: self.projection_packaging,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status,
@@ -273,6 +278,7 @@ impl<
             snapshot_export: self.snapshot_export,
             subject_segmentation: self.subject_segmentation,
             asset_build: self.asset_build,
+            projection_packaging: self.projection_packaging,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status: self.playback_status,
@@ -307,6 +313,7 @@ impl<
             snapshot_export: self.snapshot_export,
             subject_segmentation: self.subject_segmentation,
             asset_build: self.asset_build,
+            projection_packaging: self.projection_packaging,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status: self.playback_status,
@@ -404,6 +411,13 @@ impl<
         port: std::sync::Arc<dyn crate::application::asset_bundle::AssetBuildPort>,
     ) -> Self {
         self.asset_build = Some(port);
+        self
+    }
+    pub fn with_projection_packaging(
+        mut self,
+        port: impl crate::application::projection::ProjectionPackagePort + 'static,
+    ) -> Self {
+        self.projection_packaging = Some(std::sync::Arc::new(port));
         self
     }
     pub fn with_project_store(
@@ -614,6 +628,12 @@ impl<
             if request.command == "schema" && request.payload["command"] == build_assets::COMMAND {
                 return build_assets::schema(&request, self.asset_build.is_some());
             }
+            if request.command == package_projection::COMMAND {
+                return package_projection::execute(&request, self.projection_packaging.as_deref());
+            }
+            if request.command == "schema" && request.payload["command"] == package_projection::COMMAND {
+                return package_projection::schema(&request, self.projection_packaging.is_some());
+            }
             if episode_transition::is_command(&request.command) {
                 let transitions = self.episode_transitions.as_ref().ok_or_else(|| {
                     ApiError::new(ErrorCode::Unsupported, "Explicit combined playback host unavailable")
@@ -804,6 +824,7 @@ impl<
                     snapshot_export::capabilities(&mut value, self.snapshot_export.is_some());
                     segment_subject::capabilities(&mut value, self.subject_segmentation.is_some());
                     build_assets::capabilities(&mut value, self.asset_build.is_some());
+                    package_projection::capabilities(&mut value, self.projection_packaging.is_some());
                     episode_transition::capabilities(&mut value, self.episode_transitions.is_some());
                     if let Some(sessions) = &self.episode_playback {
                         native_session::capabilities(&mut value, sessions.capture_frame_available(), sessions.options_available());
@@ -880,96 +901,5 @@ impl<
         control: &(dyn crate::application::review_source::MutationControl + Sync),
     ) -> Response {
         PlayerSdk::execute_controlled(self, request, control)
-    }
-}
-
-#[cfg(test)]
-mod export_registration_tests {
-    use super::*;
-    use crate::{
-        application::{playback_session::v1, skip_segments::host},
-        domain::api_values::DecimalU64,
-    };
-    #[test]
-    fn global_commands_schema_capabilities_and_typed_client_share_unsupported_export_names() {
-        let sdk = PlayerSdk::default();
-        let capabilities = sdk.execute(Request::new("capabilities")).data.unwrap();
-        assert_eq!(capabilities["skip_exports"]["available"], false);
-        let mut describe = Request::new("schema");
-        describe.payload = serde_json::json!({"command":"schema"});
-        let global = sdk.execute(describe).data.unwrap();
-        let names = &global["request"]["properties"]["payload"]["properties"]["command"]["enum"];
-        for command in host::EXPORT_COMMANDS {
-            assert_eq!(
-                capabilities::COMMANDS
-                    .iter()
-                    .filter(|name| *name == command)
-                    .count(),
-                1
-            );
-            assert!(
-                capabilities["commands"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|row| row["command"] == *command && row["status"] == "unsupported")
-            );
-            assert!(names.as_array().unwrap().iter().any(|name| name == command));
-            let mut request = Request::new("schema");
-            request.payload = serde_json::json!({"command":command});
-            assert_eq!(sdk.execute(request).data.unwrap()["status"], "unsupported");
-        }
-        let input = host::ListSkipExports {
-            issuer_scope: "nsi1.abcdefabcdefabcdefabcdefabcdefab".parse().unwrap(),
-            origin: host::SkipExportOrigin {
-                session: host::SessionRef {
-                    skip_session_id: "skip-original-1".into(),
-                    binding: crate::application::skip_segments::SkipBinding {
-                        engine_instance_id: DecimalU64(7),
-                        resolution_artifact_id: "f".repeat(64),
-                    },
-                },
-                pass_id: DecimalU64(1),
-                request_revision: DecimalU64(2),
-                segment_id: "op".into(),
-            },
-        };
-        assert_eq!(
-            sdk.list_skip_exports(RequestContext::default(), input)
-                .unwrap_err()
-                .code,
-            ErrorCode::Unsupported
-        );
-        assert_eq!(
-            capabilities["skip_exports"]["json_bytes"],
-            v1::NATIVE_EXPORT_JSON_BYTES
-        );
-    }
-    #[test]
-    fn default_unavailable_reuses_shape_then_context_then_availability_without_fallback() {
-        let sdk = PlayerSdk::default();
-        let mut request = Request::new(host::EXPORT_LIST);
-        request.context.expected_revision = Some("1".into());
-        request.payload = serde_json::json!({"issuer_scope":"noncanonical"});
-        assert_eq!(
-            sdk.execute(request.clone()).error.unwrap().code,
-            ErrorCode::InvalidArgument
-        );
-        request.payload = serde_json::json!({"issuer_scope":"nsi1.abcdefabcdefabcdefabcdefabcdefab","origin":{"session":{"skip_session_id":"skip-original-1","binding":{"engine_instance_id":"7","resolution_artifact_id":"f".repeat(64)}},"pass_id":"1","request_revision":"2","segment_id":"op"}});
-        assert!(
-            sdk.execute(request.clone())
-                .error
-                .unwrap()
-                .message
-                .contains("expected_revision")
-        );
-        request.context.expected_revision = None;
-        assert!(
-            sdk.execute(request)
-                .error
-                .unwrap()
-                .message
-                .contains("unavailable")
-        );
     }
 }

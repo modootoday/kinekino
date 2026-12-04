@@ -88,6 +88,7 @@ fn unavailable_commands_preserve_malformed_request_validation() {
             | "production.export_snapshot"
             | "production.segment_subject"
             | "production.build_assets"
+            | "production.package_projection"
             | crate::application::proposals::subtitle_export::COMMAND
             | crate::application::proposals::card_export::COMMAND
             // Project/asset/review-media commands also decode strict shape before backend availability.
@@ -169,4 +170,94 @@ fn schema_and_unknown_payload_are_validated() {
     .unwrap();
     assert!(!result.contains("secret"));
     assert!(result.contains("invalid_argument"));
+}
+
+mod export_registration_tests {
+    use super::*;
+    use crate::{
+        application::{playback_session::v1, skip_segments::host},
+        domain::api_values::DecimalU64,
+    };
+    #[test]
+    fn global_commands_schema_capabilities_and_typed_client_share_unsupported_export_names() {
+        let sdk = PlayerSdk::default();
+        let capabilities = sdk.execute(Request::new("capabilities")).data.unwrap();
+        assert_eq!(capabilities["skip_exports"]["available"], false);
+        let mut describe = Request::new("schema");
+        describe.payload = serde_json::json!({"command":"schema"});
+        let global = sdk.execute(describe).data.unwrap();
+        let names = &global["request"]["properties"]["payload"]["properties"]["command"]["enum"];
+        for command in host::EXPORT_COMMANDS {
+            assert_eq!(
+                capabilities::COMMANDS
+                    .iter()
+                    .filter(|name| *name == command)
+                    .count(),
+                1
+            );
+            assert!(
+                capabilities["commands"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["command"] == *command && row["status"] == "unsupported")
+            );
+            assert!(names.as_array().unwrap().iter().any(|name| name == command));
+            let mut request = Request::new("schema");
+            request.payload = serde_json::json!({"command":command});
+            assert_eq!(sdk.execute(request).data.unwrap()["status"], "unsupported");
+        }
+        let input = host::ListSkipExports {
+            issuer_scope: "nsi1.abcdefabcdefabcdefabcdefabcdefab".parse().unwrap(),
+            origin: host::SkipExportOrigin {
+                session: host::SessionRef {
+                    skip_session_id: "skip-original-1".into(),
+                    binding: crate::application::skip_segments::SkipBinding {
+                        engine_instance_id: DecimalU64(7),
+                        resolution_artifact_id: "f".repeat(64),
+                    },
+                },
+                pass_id: DecimalU64(1),
+                request_revision: DecimalU64(2),
+                segment_id: "op".into(),
+            },
+        };
+        assert_eq!(
+            sdk.list_skip_exports(RequestContext::default(), input)
+                .unwrap_err()
+                .code,
+            ErrorCode::Unsupported
+        );
+        assert_eq!(
+            capabilities["skip_exports"]["json_bytes"],
+            v1::NATIVE_EXPORT_JSON_BYTES
+        );
+    }
+    #[test]
+    fn default_unavailable_reuses_shape_then_context_then_availability_without_fallback() {
+        let sdk = PlayerSdk::default();
+        let mut request = Request::new(host::EXPORT_LIST);
+        request.context.expected_revision = Some("1".into());
+        request.payload = serde_json::json!({"issuer_scope":"noncanonical"});
+        assert_eq!(
+            sdk.execute(request.clone()).error.unwrap().code,
+            ErrorCode::InvalidArgument
+        );
+        request.payload = serde_json::json!({"issuer_scope":"nsi1.abcdefabcdefabcdefabcdefabcdefab","origin":{"session":{"skip_session_id":"skip-original-1","binding":{"engine_instance_id":"7","resolution_artifact_id":"f".repeat(64)}},"pass_id":"1","request_revision":"2","segment_id":"op"}});
+        assert!(
+            sdk.execute(request.clone())
+                .error
+                .unwrap()
+                .message
+                .contains("expected_revision")
+        );
+        request.context.expected_revision = None;
+        assert!(
+            sdk.execute(request)
+                .error
+                .unwrap()
+                .message
+                .contains("unavailable")
+        );
+    }
 }

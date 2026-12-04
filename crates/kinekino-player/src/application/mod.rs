@@ -25,6 +25,7 @@ pub mod playback_control;
 pub mod playback_route;
 pub mod playback_session;
 pub mod playback_status;
+pub mod projection;
 pub mod projects;
 pub mod proposals;
 pub mod review_playback;
