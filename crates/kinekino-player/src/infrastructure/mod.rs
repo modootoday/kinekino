@@ -45,6 +45,7 @@ pub mod os_policy;
 pub mod playback_workspace;
 pub mod projects;
 pub mod proposals;
+pub mod protocol_provider;
 pub mod protocol_session_observer;
 pub mod review_content_classification;
 pub mod review_runtime;
