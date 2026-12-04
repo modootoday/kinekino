@@ -35,11 +35,20 @@ pub struct MeshBuildInput<'a> {
     pub edit: &'a DepthEditOptions,
     pub geometry_mode: ProjectionGeometryMode,
     pub vertex_budget: u32,
+    pub metric_bounds_meters: Option<[f64; 2]>,
 }
 
 pub fn build_projection_mesh(
     input: &MeshBuildInput<'_>,
 ) -> Result<PreparedProjectionMesh, ApiError> {
+    if let Some([min_m, max_m]) = input.metric_bounds_meters
+        && (!min_m.is_finite() || !max_m.is_finite() || min_m <= 0.0 || min_m > max_m)
+    {
+        return Err(ApiError::new(
+            ErrorCode::InvalidArgument,
+            "Metric depth bounds must be finite with 0 < min_meters <= max_meters",
+        ));
+    }
     let total_px = (input.width_px as usize) * (input.height_px as usize);
     if input.width_px == 0
         || input.height_px == 0
@@ -165,6 +174,13 @@ fn sample_axis(len: u32, step: u32) -> Vec<u32> {
     pts
 }
 
+fn depth_to_z(d: f32, metric_bounds_meters: Option<[f64; 2]>) -> f32 {
+    match metric_bounds_meters {
+        Some([min_m, max_m]) => -(max_m as f32) + d * ((max_m - min_m) as f32),
+        None => -1.0 + d * 0.5,
+    }
+}
+
 fn build_layered_planes(
     input: &MeshBuildInput<'_>,
     depth: &[f32],
@@ -197,7 +213,7 @@ fn build_layered_planes(
             continue;
         }
         let frac = (f32::from(k as u16) + 0.5) / (n_planes as f32);
-        let z = -1.0 + (min_d + frac * span) * 0.5;
+        let z = depth_to_z(min_d + frac * span, input.metric_bounds_meters);
         let positions = vec![
             [-half_w, half_h, z],
             [half_w, half_h, z],
@@ -255,7 +271,7 @@ fn sample_depth_grid(
             let x_pos = (u - 0.5) * 2.0 * half_w;
             let idx = (py as usize) * w + (px as usize);
             let d = depth[idx];
-            pos.push([x_pos, y_pos, -1.0 + d * 0.5]);
+            pos.push([x_pos, y_pos, depth_to_z(d, input.metric_bounds_meters)]);
             uv.push([u, v]);
             grid_d.push(d);
             fg.push(input.mask_alpha.is_some_and(|m| m[idx] > 0));

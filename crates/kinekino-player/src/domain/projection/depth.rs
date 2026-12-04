@@ -247,6 +247,19 @@ fn validate_depth_source(
             {
                 return Err("Relative depth must not carry metric bounds in meters");
             }
+            if *depth_kind == DepthKind::Metric {
+                if metric_bounds_meters.is_none() && edit.metric_bounds_meters.is_none() {
+                    return Err("Metric depth PNG requires metric_bounds_meters");
+                }
+                if let (Some(src), Some(edit_bounds)) =
+                    (*metric_bounds_meters, edit.metric_bounds_meters)
+                    && src != edit_bounds
+                {
+                    return Err(
+                        "Conflicting metric_bounds_meters between depth_source and depth_edit",
+                    );
+                }
+            }
         }
         ProjectionDepthSource::ManualPlaneOnly => {
             if edit.metric_bounds_meters.is_some() {

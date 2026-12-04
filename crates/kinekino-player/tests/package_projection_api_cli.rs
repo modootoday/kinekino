@@ -457,3 +457,88 @@ fn localhost_cli_supports_depth_png_manual_fallback_and_rejects_conflicts_gates(
     assert_eq!(resp3["error"]["code"], "unsupported");
     assert!(!fixture.root.join("out_unconf").exists());
 }
+
+#[test]
+fn metric_depth_and_apng_mask_and_bounds_parity_enforced_end_to_end() {
+    kinekino_platform::install();
+    let fixture = Fixture::new("metric-e2e");
+    let sdk = PlayerSdk::default().with_projection_packaging(LocalProjectionPackager);
+
+    // 1. Metric DepthPng without metric_bounds_meters -> InvalidArgument.
+    let mut missing_bounds = fixture.request_dto();
+    missing_bounds.output_dir = fixture.root.join("out_miss").to_string_lossy().into_owned();
+    missing_bounds.depth_source = ProjectionDepthSource::DepthPng {
+        path: fixture.depth_path.to_string_lossy().into_owned(),
+        expected_sha256: Some(fixture.depth_sha256.clone()),
+        depth_kind: DepthKind::Metric,
+        metric_bounds_meters: None,
+    };
+    let err = sdk
+        .package_projection(RequestContext::default(), missing_bounds)
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidArgument);
+
+    // 2. Metric DepthPng with valid bounds -> meters + GLB Z within [-max_m, -min_m].
+    let mut metric_dto = fixture.request_dto();
+    metric_dto.output_dir = fixture
+        .root
+        .join("out_metric")
+        .to_string_lossy()
+        .into_owned();
+    metric_dto.depth_source = ProjectionDepthSource::DepthPng {
+        path: fixture.depth_path.to_string_lossy().into_owned(),
+        expected_sha256: Some(fixture.depth_sha256.clone()),
+        depth_kind: DepthKind::Metric,
+        metric_bounds_meters: Some([0.8, 4.0]),
+    };
+    let receipt = sdk
+        .package_projection(RequestContext::default(), metric_dto)
+        .expect("metric DepthPng succeeds");
+    assert_eq!(receipt.spec.units.geometry_unit, "meters");
+    assert_eq!(receipt.spec.depth.metric_bounds_meters, Some([0.8, 4.0]));
+    let proj_json: Value =
+        serde_json::from_slice(&fs::read(&receipt.projection_json_path).unwrap()).unwrap();
+    assert_eq!(proj_json["units"]["geometry_unit"], "meters");
+    assert_eq!(
+        proj_json["depth"]["metric_bounds_meters"],
+        serde_json::json!([0.8, 4.0])
+    );
+
+    let glb_bytes = fs::read(&receipt.scene_glb_path).unwrap();
+    parse_and_validate_glb(&glb_bytes).expect("metric GLB valid");
+    let json_len = u32::from_le_bytes(glb_bytes[12..16].try_into().unwrap()) as usize;
+    let gltf: Value = serde_json::from_slice(&glb_bytes[20..20 + json_len]).unwrap();
+    for acc in gltf["accessors"].as_array().unwrap() {
+        if acc["type"] == "VEC3" && acc["min"].is_array() {
+            let z_min = acc["min"][2].as_f64().unwrap();
+            let z_max = acc["max"][2].as_f64().unwrap();
+            assert!(
+                z_min >= -4.0001 && z_max <= -0.7999,
+                "z range [{z_min}, {z_max}]"
+            );
+            assert!(z_min < -1.0, "expected metric Z < -1.0, got {z_min}");
+        }
+    }
+
+    // 3. APNG mask rejected with InvalidArgument.
+    let mut apng_bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut apng_bytes, 8, 8);
+        enc.set_color(png::ColorType::Grayscale);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_animated(1, 0).unwrap();
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[255u8; 64]).unwrap();
+        w.finish().unwrap();
+    }
+    let apng_path = fixture.root.join("apng_mask.png");
+    fs::write(&apng_path, &apng_bytes).unwrap();
+    let mut apng_dto = fixture.request_dto();
+    apng_dto.output_dir = fixture.root.join("out_apng").to_string_lossy().into_owned();
+    apng_dto.source_mask_path = Some(apng_path.to_string_lossy().into_owned());
+    apng_dto.expected_source_mask_sha256 = None;
+    let err = sdk
+        .package_projection(RequestContext::default(), apng_dto)
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidArgument);
+}

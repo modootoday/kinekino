@@ -1,6 +1,9 @@
 //! Zero-dependency structural GLB parser and round-trip invariant validator.
-use super::glb::{CHUNK_BIN, CHUNK_JSON, GLB_MAGIC, GLB_VERSION, GltfRoot};
-use std::io::Cursor;
+use super::{
+    glb::{CHUNK_BIN, CHUNK_JSON, GLB_MAGIC, GLB_VERSION, GltfRoot},
+    png_io::{check_png_stream, strict_png_decoder},
+};
+use kinekino_inference::DepthKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedGlb {
@@ -59,6 +62,7 @@ fn validate_root(root: &GltfRoot, bin: &[u8], total_bytes: usize) -> Result<Vali
             return Err(format!("bufferView[{idx}] out of BIN bounds or unaligned"));
         }
     }
+    validate_scene_graph(root)?;
     validate_cameras_and_materials(root)?;
     let image_dimensions = validate_images(root, bin)?;
     let (total_vertices, total_triangles) = validate_meshes(root, bin)?;
@@ -73,9 +77,105 @@ fn validate_root(root: &GltfRoot, bin: &[u8], total_bytes: usize) -> Result<Vali
     })
 }
 
+fn validate_scene_graph(root: &GltfRoot) -> Result<(), String> {
+    if root.scenes.is_empty() || root.scene >= root.scenes.len() {
+        return Err("glTF scene index out of bounds".into());
+    }
+    if root.nodes.is_empty() {
+        return Err("glTF must define at least one node".into());
+    }
+    for (s_idx, scene) in root.scenes.iter().enumerate() {
+        if scene.nodes.is_empty() {
+            return Err(format!("glTF scene[{s_idx}] has no nodes"));
+        }
+        for &node_idx in &scene.nodes {
+            if node_idx >= root.nodes.len() {
+                return Err(format!(
+                    "glTF scene[{s_idx}] references missing node {node_idx}"
+                ));
+            }
+        }
+    }
+    for (n_idx, node) in root.nodes.iter().enumerate() {
+        if let Some(cam) = node.camera
+            && cam >= root.cameras.len()
+        {
+            return Err(format!(
+                "glTF node[{n_idx}] references missing camera {cam}"
+            ));
+        }
+        if let Some(mesh) = node.mesh
+            && mesh >= root.meshes.len()
+        {
+            return Err(format!("glTF node[{n_idx}] references missing mesh {mesh}"));
+        }
+        if let Some(t) = node.translation
+            && !t.iter().all(|v| v.is_finite())
+        {
+            return Err(format!("glTF node[{n_idx}] translation not finite"));
+        }
+        if let Some(r) = node.rotation
+            && (!r.iter().all(|v| v.is_finite()) || r.iter().map(|v| v * v).sum::<f64>() <= 1e-12)
+        {
+            return Err(format!("glTF node[{n_idx}] rotation invalid"));
+        }
+    }
+    let proj = &root.asset.extras.kinekino_projection;
+    if proj.units.depth_kind != proj.depth.kind {
+        return Err("projection units.depth_kind mismatches depth.kind".into());
+    }
+    match proj.depth.kind {
+        DepthKind::Relative => {
+            if proj.units.geometry_unit != "normalized_scene_units"
+                || proj.depth.metric_bounds_meters.is_some()
+            {
+                return Err(
+                    "relative projection must use normalized_scene_units without metric bounds"
+                        .into(),
+                );
+            }
+        }
+        DepthKind::Metric => {
+            let bounds = proj
+                .depth
+                .metric_bounds_meters
+                .ok_or("metric projection requires non-null metric_bounds_meters")?;
+            if proj.units.geometry_unit != "meters"
+                || !bounds[0].is_finite()
+                || !bounds[1].is_finite()
+                || bounds[0] <= 0.0
+                || bounds[0] > bounds[1]
+            {
+                return Err(
+                    "metric projection requires units.geometry_unit=meters and valid bounds".into(),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 fn validate_cameras_and_materials(root: &GltfRoot) -> Result<(), String> {
-    if root.cameras.is_empty() || root.materials.is_empty() {
-        return Err("glTF must define at least one camera and material".into());
+    if root.cameras.is_empty()
+        || root.materials.is_empty()
+        || root.textures.is_empty()
+        || root.samplers.is_empty()
+    {
+        return Err("glTF must define camera, material, texture, and sampler".into());
+    }
+    for (t_idx, tex) in root.textures.iter().enumerate() {
+        if tex.source >= root.images.len() {
+            return Err(format!(
+                "glTF texture[{t_idx}] references missing image {}",
+                tex.source
+            ));
+        }
+        if tex.sampler >= root.samplers.len() {
+            return Err(format!(
+                "glTF texture[{t_idx}] references missing sampler {}",
+                tex.sampler
+            ));
+        }
     }
     for cam in &root.cameras {
         let p = &cam.perspective;
@@ -96,9 +196,9 @@ fn validate_cameras_and_materials(root: &GltfRoot) -> Result<(), String> {
         if !matches!(mat.alpha_mode.as_str(), "OPAQUE" | "MASK" | "BLEND") {
             return Err(format!("invalid material alphaMode {}", mat.alpha_mode));
         }
-        let tex = mat.pbr_metallic_roughness.base_color_texture.index;
-        if tex >= root.textures.len() {
-            return Err("material references missing texture".into());
+        let bct = &mat.pbr_metallic_roughness.base_color_texture;
+        if bct.index >= root.textures.len() || bct.tex_coord != 0 {
+            return Err("material references missing texture or unsupported texCoord".into());
         }
     }
     Ok(())
@@ -108,6 +208,18 @@ fn validate_images(root: &GltfRoot, bin: &[u8]) -> Result<Vec<(u32, u32)>, Strin
     if root.images.is_empty() {
         return Err("glTF must embed at least one texture image".into());
     }
+    let expected_w = root
+        .asset
+        .extras
+        .kinekino_projection
+        .source_transforms
+        .width_px;
+    let expected_h = root
+        .asset
+        .extras
+        .kinekino_projection
+        .source_transforms
+        .height_px;
     let mut dims = Vec::with_capacity(root.images.len());
     for img in &root.images {
         if img.mime_type != "image/png" {
@@ -118,10 +230,24 @@ fn validate_images(root: &GltfRoot, bin: &[u8]) -> Result<Vec<(u32, u32)>, Strin
             .get(img.buffer_view)
             .ok_or("image bufferView missing")?;
         let slice = &bin[bv.byte_offset..bv.byte_offset + bv.byte_length];
-        let mut reader = png::Decoder::new(Cursor::new(slice))
+        check_png_stream(slice).map_err(|e| format!("embedded PNG stream invalid: {e}"))?;
+        let mut reader = strict_png_decoder(slice)
             .read_info()
             .map_err(|e| format!("embedded PNG header invalid: {e}"))?;
+        if reader.info().animation_control.is_some() {
+            return Err("embedded PNG must not be animated".into());
+        }
+        if reader.info().color_type != png::ColorType::Rgba
+            || reader.info().bit_depth != png::BitDepth::Eight
+        {
+            return Err("embedded image must be 8-bit RGBA PNG".into());
+        }
         let (w, h) = (reader.info().width, reader.info().height);
+        if (w, h) != (expected_w, expected_h) {
+            return Err(format!(
+                "embedded image dimensions {w}x{h} do not match source_transforms {expected_w}x{expected_h}"
+            ));
+        }
         let size = reader
             .output_buffer_size()
             .ok_or("embedded PNG buffer overflow")?;
@@ -141,14 +267,29 @@ fn validate_meshes(root: &GltfRoot, bin: &[u8]) -> Result<(usize, usize), String
     if root.meshes.is_empty() {
         return Err("glTF must contain at least one mesh".into());
     }
+    let proj = &root.asset.extras.kinekino_projection;
+    let z_bounds = match (proj.depth.kind, proj.depth.metric_bounds_meters) {
+        (DepthKind::Metric, Some([min_m, max_m])) => Some((-(max_m as f32), -(min_m as f32))),
+        _ => None,
+    };
     let mut total_verts = 0usize;
     let mut total_tris = 0usize;
     for mesh in &root.meshes {
         for prim in &mesh.primitives {
+            if !matches!(prim.mode, None | Some(4)) {
+                return Err("glTF primitive mode must be TRIANGLES (4)".into());
+            }
             if prim.material >= root.materials.len() {
                 return Err("primitive references missing material".into());
             }
             let pos = validate_positions(root, bin, prim.attributes.position)?;
+            if let Some((z_min, z_max)) = z_bounds {
+                for p in &pos {
+                    if p[2] < z_min - 1e-4 || p[2] > z_max + 1e-4 {
+                        return Err("metric vertex Z outside metric_bounds_meters range".into());
+                    }
+                }
+            }
             let norms = read_vec3(root, bin, prim.attributes.normal, "NORMAL")?;
             let uvs = read_vec2(root, bin, prim.attributes.texcoord_0, "TEXCOORD_0")?;
             if norms.len() != pos.len() || uvs.len() != pos.len() {

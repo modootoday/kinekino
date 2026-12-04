@@ -170,7 +170,8 @@ pub(crate) struct GltfPrimitive {
     pub attributes: GltfAttributes,
     pub indices: usize,
     pub material: usize,
-    pub mode: u32,
+    #[serde(default)]
+    pub mode: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -465,6 +466,6 @@ fn append_plane_buffers(
         },
         indices: idx_acc,
         material: 0,
-        mode: 4,
+        mode: Some(4),
     }
 }

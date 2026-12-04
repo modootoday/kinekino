@@ -91,6 +91,7 @@ impl ProjectionPackagePort for LocalProjectionPackager {
             edit: &request.depth_edit,
             geometry_mode: request.geometry_mode,
             vertex_budget: request.vertex_budget.unwrap_or(MAX_PROJECTION_VERTICES),
+            metric_bounds_meters: resolved_depth.metric_bounds,
         })?;
 
         let hole_mask_png = encode_gray8_png(&mesh.hole_mask_gray8, width_px, height_px)?;
@@ -163,12 +164,17 @@ fn resolve_depth(
                 DepthUnit::Metric {
                     min_meters,
                     max_meters,
-                } => Some(
-                    request
-                        .depth_edit
-                        .metric_bounds_meters
-                        .unwrap_or([min_meters, max_meters]),
-                ),
+                } => {
+                    if let Some(edit_bounds) = request.depth_edit.metric_bounds_meters
+                        && edit_bounds != [min_meters, max_meters]
+                    {
+                        return Err(ApiError::new(
+                            ErrorCode::InvalidArgument,
+                            "depth_edit.metric_bounds_meters conflicts with estimated metric depth bounds",
+                        ));
+                    }
+                    Some([min_meters, max_meters])
+                }
             };
             Ok(ResolvedDepth {
                 normalized: out.normalized_depth,
@@ -188,7 +194,16 @@ fn resolve_depth(
                 read_verified_png(path, expected_sha256.as_deref(), "Input depth PNG")?;
             let normalized = decode_depth_png(&bytes, width_px, height_px)?;
             let bounds = if *depth_kind == DepthKind::Metric {
-                metric_bounds_meters.or(request.depth_edit.metric_bounds_meters)
+                Some(
+                    metric_bounds_meters
+                        .or(request.depth_edit.metric_bounds_meters)
+                        .ok_or_else(|| {
+                            ApiError::new(
+                                ErrorCode::InvalidArgument,
+                                "Metric depth PNG requires metric_bounds_meters",
+                            )
+                        })?,
+                )
             } else {
                 None
             };

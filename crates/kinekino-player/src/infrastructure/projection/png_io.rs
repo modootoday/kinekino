@@ -10,6 +10,46 @@ use std::{
     path::Path,
 };
 
+pub(super) fn check_png_stream(bytes: &[u8]) -> Result<(), &'static str> {
+    if bytes.len() as u64 > MAX_FRAME_PNG_BYTES || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("Invalid PNG header or byte budget exceeded");
+    }
+    let mut offset = 8usize;
+    loop {
+        let header = bytes
+            .get(offset..offset.checked_add(8).ok_or("PNG offset overflow")?)
+            .ok_or("Truncated PNG chunk header")?;
+        let length = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as usize;
+        let end = offset
+            .checked_add(length)
+            .and_then(|n| n.checked_add(12))
+            .ok_or("PNG chunk length overflow")?;
+        if end > bytes.len() {
+            return Err("Truncated PNG chunk body");
+        }
+        if &header[4..] == b"IEND" {
+            return if length == 0 && end == bytes.len() {
+                Ok(())
+            } else {
+                Err("Trailing data after PNG IEND or non-empty IEND")
+            };
+        }
+        offset = end;
+    }
+}
+
+pub(super) fn strict_png_decoder(bytes: &[u8]) -> png::Decoder<Cursor<&[u8]>> {
+    let mut options = png::DecodeOptions::default();
+    options.set_ignore_adler32(false);
+    options.set_ignore_crc(false);
+    options.set_skip_ancillary_crc_failures(false);
+    let mut decoder = png::Decoder::new_with_options(Cursor::new(bytes), options);
+    decoder.set_limits(png::Limits {
+        bytes: MAX_FRAME_PNG_BYTES as usize,
+    });
+    decoder
+}
+
 pub(super) fn read_verified_png(
     path_str: &str,
     expected_sha: Option<&str>,
@@ -126,13 +166,20 @@ pub(super) fn decode_mask_alpha(
     expected_w: u32,
     expected_h: u32,
 ) -> Result<Vec<u8>, ApiError> {
-    let mut reader = png::Decoder::new(Cursor::new(bytes))
+    check_png_stream(bytes).map_err(|msg| ApiError::new(ErrorCode::InvalidArgument, msg))?;
+    let mut reader = strict_png_decoder(bytes)
         .read_info()
         .map_err(|e| ApiError::new(ErrorCode::InvalidArgument, format!("Decode mask PNG: {e}")))?;
     if (reader.info().width, reader.info().height) != (expected_w, expected_h) {
         return Err(ApiError::new(
             ErrorCode::InvalidArgument,
             "Source mask dimensions differ from RGB frame",
+        ));
+    }
+    if reader.info().animation_control.is_some() || reader.info().trns.is_some() {
+        return Err(ApiError::new(
+            ErrorCode::InvalidArgument,
+            "Mask PNG must be static without APNG or tRNS chunks",
         ));
     }
     let (stride, offset) = match (reader.info().color_type, reader.info().bit_depth) {
@@ -156,6 +203,18 @@ pub(super) fn decode_mask_alpha(
             format!("Decode mask frame: {e}"),
         )
     })?;
+    reader.finish().map_err(|e| {
+        ApiError::new(
+            ErrorCode::InvalidArgument,
+            format!("Finish mask PNG stream: {e}"),
+        )
+    })?;
+    if info.line_size < (expected_w as usize) * stride {
+        return Err(ApiError::new(
+            ErrorCode::InvalidArgument,
+            "Mask PNG row stride smaller than expected",
+        ));
+    }
     let mut out = Vec::with_capacity((expected_w as usize) * (expected_h as usize));
     for y in 0..expected_h as usize {
         let row = y * info.line_size;
@@ -171,7 +230,8 @@ pub(super) fn decode_depth_png(
     expected_w: u32,
     expected_h: u32,
 ) -> Result<Vec<f32>, ApiError> {
-    let mut reader = png::Decoder::new(Cursor::new(bytes))
+    check_png_stream(bytes).map_err(|msg| ApiError::new(ErrorCode::InvalidArgument, msg))?;
+    let mut reader = strict_png_decoder(bytes)
         .read_info()
         .map_err(|e| ApiError::new(ErrorCode::InvalidArgument, format!("Decode depth PNG: {e}")))?;
     if (reader.info().width, reader.info().height) != (expected_w, expected_h)
@@ -203,6 +263,18 @@ pub(super) fn decode_depth_png(
             format!("Decode depth frame: {e}"),
         )
     })?;
+    reader.finish().map_err(|e| {
+        ApiError::new(
+            ErrorCode::InvalidArgument,
+            format!("Finish depth PNG stream: {e}"),
+        )
+    })?;
+    if info.line_size < (expected_w as usize) * sample_bytes {
+        return Err(ApiError::new(
+            ErrorCode::InvalidArgument,
+            "Depth PNG row stride smaller than expected",
+        ));
+    }
     let mut out = Vec::with_capacity((expected_w as usize) * (expected_h as usize));
     for y in 0..expected_h as usize {
         let row = y * info.line_size;
