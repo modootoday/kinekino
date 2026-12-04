@@ -87,6 +87,7 @@ fn unavailable_commands_preserve_malformed_request_validation() {
             | "segments.export_consume"
             | "production.export_snapshot"
             | "production.segment_subject"
+            | "production.build_assets"
             | crate::application::proposals::subtitle_export::COMMAND
             | crate::application::proposals::card_export::COMMAND
             // Project/asset/review-media commands also decode strict shape before backend availability.

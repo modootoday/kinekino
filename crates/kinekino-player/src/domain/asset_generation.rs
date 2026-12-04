@@ -28,16 +28,56 @@ pub enum AssetColor {
     Srgb,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PivotPreset {
+    Center,
+    Bottom,
+    Custom,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScaleRelation {
+    Identity,
+    Upscale,
+    Downscale,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PixelScale {
     pub numerator: u32,
     pub denominator: u32,
+}
+impl PixelScale {
+    pub fn relation(self) -> ScaleRelation {
+        if self.numerator == self.denominator {
+            ScaleRelation::Identity
+        } else if self.numerator > self.denominator {
+            ScaleRelation::Upscale
+        } else {
+            ScaleRelation::Downscale
+        }
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NormalizedPivot {
     pub x: u32,
     pub y: u32,
+}
+impl NormalizedPivot {
+    pub fn from_preset(preset: PivotPreset) -> Option<Self> {
+        match preset {
+            PivotPreset::Center => Some(Self {
+                x: NORMALIZED_SCALE / 2,
+                y: NORMALIZED_SCALE / 2,
+            }),
+            PivotPreset::Bottom => Some(Self {
+                x: NORMALIZED_SCALE / 2,
+                y: NORMALIZED_SCALE,
+            }),
+            PivotPreset::Custom => None,
+        }
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,6 +93,12 @@ pub struct AssetTransform {
     pub color: AssetColor,
 }
 impl AssetTransform {
+    pub fn threshold_from_unit(unit: f64) -> Result<u8, &'static str> {
+        if !unit.is_finite() || !(0.0..=1.0).contains(&unit) {
+            return Err("Asset mask threshold must be finite within 0..=1");
+        }
+        Ok((unit * 255.0).round().clamp(0.0, 255.0) as u8)
+    }
     pub fn validate(self) -> Result<(), &'static str> {
         if self.feather_radius > MAX_FEATHER_RADIUS
             || self.scale.numerator == 0
@@ -96,6 +142,19 @@ pub struct AssetGeometry {
     /// May lie outside the trimmed output. Never clamp or recenter the source pivot.
     pub pivot_x: SignedPixelRatio,
     pub pivot_y: SignedPixelRatio,
+}
+impl AssetGeometry {
+    /// Source-canvas pixel coordinates for `pivot` (A2D-07a: never layer-relative).
+    pub fn source_pivot_px(&self, pivot: NormalizedPivot) -> (SignedPixelRatio, SignedPixelRatio) {
+        let ratio = |norm: u32, extent: u32| SignedPixelRatio {
+            numerator: (i128::from(norm) * i128::from(extent)).to_string(),
+            denominator: DecimalU64(u64::from(NORMALIZED_SCALE)),
+        };
+        (
+            ratio(pivot.x, self.source_width),
+            ratio(pivot.y, self.source_height),
+        )
+    }
 }
 pub fn pixel_count(width: u32, height: u32) -> Result<usize, &'static str> {
     let count = u64::from(width) * u64::from(height);

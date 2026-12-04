@@ -88,7 +88,7 @@ fn configured_asset_cli_and_typed_sdk_share_original_jobs_and_preserve_pins()
     fs::create_dir(&projects).unwrap();
     fs::create_dir(&artifacts).unwrap();
     let producer = hash(&fs::read(&fixture.cli).unwrap());
-    let config = json!({"schema_version":"asset-build-host/1","build":AssetBuildHostConfig{producer_sha256:producer.clone(),project_root:projects,artifact_root:artifacts,images:BTreeMap::from([(frame.image.blob.artifact_id.clone(),FixedAssetImage{pin:frame.image.clone(),path:PathBuf::from(std::env::var_os("ASSET_INPUT_IMAGE").unwrap())})]),masks:BTreeMap::from([(frame.mask.blob.artifact_id.clone(),FixedAssetMask{pin:frame.mask.clone(),path:PathBuf::from(std::env::var_os("ASSET_INPUT_MASK").unwrap())})])}});
+    let config = json!({"schema_version":"asset-build-host/1","build":AssetBuildHostConfig{producer_sha256:producer.clone(),project_root:projects,artifact_root:artifacts,images:BTreeMap::from([(frame.image.blob.artifact_id.clone(),FixedAssetImage{pin:frame.image.clone(),path:PathBuf::from(std::env::var_os("ASSET_INPUT_IMAGE").unwrap())})]),observed_frames:BTreeMap::new(),masks:BTreeMap::from([(frame.mask.blob.artifact_id.clone(),FixedAssetMask{pin:frame.mask.clone(),path:PathBuf::from(std::env::var_os("ASSET_INPUT_MASK").unwrap())})]),reviews:BTreeMap::new()}});
     let bytes = serde_json::to_vec_pretty(&config).unwrap();
     let pin = hash(&bytes);
     let path = fixture.root.join("asset-host.json");

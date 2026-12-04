@@ -2,6 +2,7 @@ mod asset_artifacts;
 mod asset_projects;
 mod asset_sources;
 mod audio_handoff;
+mod build_assets;
 pub mod capabilities;
 mod capture_mutation;
 mod card_projects;
@@ -86,6 +87,7 @@ pub struct PlayerSdk<
     frame_capture: D,
     snapshot_export: Option<std::sync::Arc<snapshot_export::SnapshotPort>>,
     subject_segmentation: Option<std::sync::Arc<segment_subject::SegmentPort>>,
+    asset_build: Option<std::sync::Arc<build_assets::BuildPort>>,
     card_export:
         Option<std::sync::Arc<dyn crate::application::proposals::card_export::CardImagePort>>,
     skip_host: std::sync::Arc<dyn crate::application::skip_segments::host::SkipHostApi>,
@@ -143,6 +145,7 @@ impl<S: SubtitleStorage> PlayerSdk<S> {
             frame_capture: UnavailableFrameCapture,
             snapshot_export: None,
             subject_segmentation: None,
+            asset_build: None,
             card_export: None,
             card_project_store: None,
             asset_project_store: None,
@@ -195,6 +198,7 @@ impl<
             frame_capture,
             snapshot_export: self.snapshot_export,
             subject_segmentation: self.subject_segmentation,
+            asset_build: self.asset_build,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status: self.playback_status,
@@ -231,6 +235,7 @@ impl<
             frame_capture: self.frame_capture,
             snapshot_export: self.snapshot_export,
             subject_segmentation: self.subject_segmentation,
+            asset_build: self.asset_build,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status,
@@ -267,6 +272,7 @@ impl<
             frame_capture: self.frame_capture,
             snapshot_export: self.snapshot_export,
             subject_segmentation: self.subject_segmentation,
+            asset_build: self.asset_build,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status: self.playback_status,
@@ -300,6 +306,7 @@ impl<
             frame_capture: self.frame_capture,
             snapshot_export: self.snapshot_export,
             subject_segmentation: self.subject_segmentation,
+            asset_build: self.asset_build,
             card_export: self.card_export,
             skip_host: self.skip_host,
             playback_status: self.playback_status,
@@ -383,6 +390,20 @@ impl<
         port: impl crate::application::segment_subject::SubjectSegmentationPort + Send + Sync + 'static,
     ) -> Self {
         self.subject_segmentation = Some(std::sync::Arc::new(port));
+        self
+    }
+    pub fn with_asset_build(
+        mut self,
+        port: impl crate::application::asset_bundle::AssetBuildPort + 'static,
+    ) -> Self {
+        self.asset_build = Some(std::sync::Arc::new(port));
+        self
+    }
+    pub fn with_shared_asset_build(
+        mut self,
+        port: std::sync::Arc<dyn crate::application::asset_bundle::AssetBuildPort>,
+    ) -> Self {
+        self.asset_build = Some(port);
         self
     }
     pub fn with_project_store(
@@ -587,6 +608,12 @@ impl<
             if request.command == "schema" && request.payload["command"] == segment_subject::COMMAND {
                 return segment_subject::schema(&request, self.subject_segmentation.is_some());
             }
+            if request.command == build_assets::COMMAND {
+                return build_assets::execute(&request, self.asset_build.as_deref(), control);
+            }
+            if request.command == "schema" && request.payload["command"] == build_assets::COMMAND {
+                return build_assets::schema(&request, self.asset_build.is_some());
+            }
             if episode_transition::is_command(&request.command) {
                 let transitions = self.episode_transitions.as_ref().ok_or_else(|| {
                     ApiError::new(ErrorCode::Unsupported, "Explicit combined playback host unavailable")
@@ -712,7 +739,7 @@ impl<
                 return clip_sources::describe(&request.payload, self.clip_source_inspector.is_some());
             }
             if request.command == "schema" && request.payload["command"].as_str().is_some_and(asset_projects::is_command) {
-                return asset_projects::describe(&request.payload, self.asset_project_store.is_some());
+                return asset_projects::describe(&request.payload, self.asset_project_store.is_some(), self.asset_build.is_some());
             }
             if request.command == "schema" && request.payload["command"].as_str().is_some_and(clip_projects::is_command) {
                 return clip_projects::describe(&request.payload, self.clip_project_store.is_some());
@@ -776,6 +803,7 @@ impl<
                     crate::application::skip_segments::host::schema::capabilities_with_export(&mut value,self.skip_host.capability(),self.skip_host.export_capability());
                     snapshot_export::capabilities(&mut value, self.snapshot_export.is_some());
                     segment_subject::capabilities(&mut value, self.subject_segmentation.is_some());
+                    build_assets::capabilities(&mut value, self.asset_build.is_some());
                     episode_transition::capabilities(&mut value, self.episode_transitions.is_some());
                     if let Some(sessions) = &self.episode_playback {
                         native_session::capabilities(&mut value, sessions.capture_frame_available(), sessions.options_available());
@@ -789,7 +817,7 @@ impl<
                     project_schema::capabilities(&mut value, self.project_store.available(), self.project_export.is_some());
                     card_projects::capabilities(&mut value, self.card_project_store.is_some());
                     asset_sources::capabilities(&mut value,self.asset_source_archives.is_some());
-                    asset_projects::capabilities(&mut value, self.asset_project_store.is_some());
+                    asset_projects::capabilities(&mut value, self.asset_project_store.is_some(), self.asset_build.is_some());
                     asset_artifacts::capabilities(&mut value, self.asset_artifact_inspector.is_some());
                     clip_projects::capabilities(&mut value, self.clip_project_store.is_some());
                     clip_sources::capabilities(&mut value, self.clip_source_inspector.is_some());

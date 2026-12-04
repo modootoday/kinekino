@@ -3,11 +3,15 @@
 mod feather;
 #[cfg(all(test, windows))]
 mod file_tests;
+mod recompose;
+#[cfg(test)]
+mod recompose_tests;
 #[cfg(test)]
 mod tests;
 use crate::{
     application::{
         api::{ApiError, ErrorCode},
+        asset_generation::RecompositionMetrics,
         review_source::MutationControl,
     },
     domain::{asset_generation::*, snapshot_export::PixelCrop},
@@ -20,6 +24,7 @@ use image::{
 pub use crate::application::asset_generation::{
     AssetRasterInput as SourcePixels, AssetRasterOutput as AssetPixels,
 };
+pub use recompose::verify_recomposition;
 pub struct RustAssetRaster;
 impl crate::application::asset_generation::AssetRasterPort for RustAssetRaster {
     fn render(
@@ -30,6 +35,16 @@ impl crate::application::asset_generation::AssetRasterPort for RustAssetRaster {
         control: &dyn MutationControl,
     ) -> Result<AssetPixels, ApiError> {
         render(input, transform, layer, control)
+    }
+    fn verify_recomposition(
+        &self,
+        source: SourcePixels<'_>,
+        fallback_transform: AssetTransform,
+        fg: Option<(&AssetPixels, AssetTransform)>,
+        bg: Option<(&AssetPixels, AssetTransform)>,
+        control: &dyn MutationControl,
+    ) -> Result<RecompositionMetrics, ApiError> {
+        verify_recomposition(source, fallback_transform, fg, bg, control)
     }
 }
 fn invalid(message: &str) -> ApiError {

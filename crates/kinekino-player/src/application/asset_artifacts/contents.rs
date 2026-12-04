@@ -42,7 +42,22 @@ impl AssetArtifactPublication {
             review_artifact_only: true,
         };
         let expected = plan_publication(&project, &request, control)?;
+        let expected_sequence = build_sequence_manifest(&expected);
+        let available_frames: Vec<_> = expected
+            .frames
+            .iter()
+            .filter(|f| f.missing_reason.is_none())
+            .collect();
         if manifest.plan != expected
+            || manifest.sequence != expected_sequence
+            || manifest.recomposition.len() < available_frames.len()
+            || manifest.recomposition.iter().any(|r| !r.passed)
+            || available_frames.iter().any(|f| {
+                !manifest
+                    .recomposition
+                    .iter()
+                    .any(|r| r.frame_position == f.position && r.frame_id == f.frame_id)
+            })
             || manifest.layers.len() != expected.units.len()
             || self.files.len() != manifest.layers.len() * 3 + 2
         {

@@ -35,7 +35,10 @@ fn original_project_history_and_ancestors_survive_catalog_drop_and_new_head() {
         AssetBundleOutputBuilder::<_, crate::infrastructure::asset_inputs::FixedAssetInputs>::new(
             &capture
         )
-        .finish(&Control(false))
+        .finish(
+            &crate::infrastructure::asset_raster::RustAssetRaster,
+            &Control(false)
+        )
         .err()
         .unwrap()
         .code,
@@ -295,7 +298,7 @@ fn original_project_and_source_leases_survive_real_layer_render() {
             &Control(false),
         )
         .unwrap();
-    let output = builder.finish(&Control(false)).unwrap();
+    let output = builder.finish(&RustAssetRaster, &Control(false)).unwrap();
     fn assert_owned<T: Send + 'static>(_: &T) {}
     assert_owned(&output);
     drop(inputs);

@@ -1,5 +1,6 @@
 use super::*;
 mod cancellation;
+mod catalog_recomp;
 mod inspection;
 #[test]
 fn producer_normalization_accepts_local_absolute_but_rejects_parent_and_relative_paths() {
@@ -141,6 +142,7 @@ fn run_original_assets(point: Option<cancellation::Point>) {
                 path: image_path.clone(),
             },
         )]),
+        observed_frames: BTreeMap::new(),
         masks: BTreeMap::from([(
             frame.mask.blob.artifact_id.clone(),
             FixedAssetMask {
@@ -148,6 +150,7 @@ fn run_original_assets(point: Option<cancellation::Point>) {
                 path: mask_path.clone(),
             },
         )]),
+        reviews: BTreeMap::new(),
     };
     fs::write(
         root.join("host-config.json"),

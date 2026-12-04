@@ -8,7 +8,7 @@ use crate::{
     },
     domain::asset_generation::*,
 };
-pub use ports::AssetRasterPort;
+pub use ports::{AssetRasterPort, RecompositionMetrics, RecompositionMode};
 
 pub trait AssetImageLease: Send {
     fn pin(&self) -> &AssetImagePin;
@@ -52,6 +52,7 @@ pub trait AssetInputAdmission {
         control: &dyn MutationControl,
     ) -> Result<Self::Review, ApiError>;
 }
+#[derive(Clone, Copy)]
 pub struct AssetRasterInput<'a> {
     pub width: u32,
     pub height: u32,
@@ -215,6 +216,12 @@ impl<I: AssetImageLease, M: AssetMaskLease, R: AssetReviewLease> RenderedAssetFr
     }
     pub fn pixels(&self) -> &AssetRasterOutput {
         &self.pixels
+    }
+    pub fn source_rgba(&self) -> &[u8] {
+        self.prepared.image.rgba()
+    }
+    pub fn source_mask(&self) -> &[u8] {
+        self.prepared.mask.coverage()
     }
     pub fn unreviewed_mask_warning(&self) -> bool {
         self.prepared.unreviewed_mask_warning()
