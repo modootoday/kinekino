@@ -13,6 +13,7 @@
 .aw-settings-dialog { margin: 0 var(--aw-space-4) var(--aw-space-2); padding: var(--aw-space-3); border: var(--aw-border-thin) solid var(--aw-warning-border); border-radius: var(--aw-radius-window); background: var(--aw-warning-surface); }
 .aw-settings-dialog[hidden] { display: none; }
 .aw-settings-dialog p { display: flex; gap: var(--aw-space-2); margin: 0 0 var(--aw-space-2); }
+.aw-icon.aw-icon-brand { background: url("../../../assets/design/icons/logo.svg") center / contain no-repeat; mask: none; }
 .aw-icon-undo { --aw-icon-source: url("../../../assets/design/icons/undo.svg"); }
 .aw-icon-warning { --aw-icon-source: url("../../../assets/design/icons/warning.svg"); color: var(--aw-accent); }
 .aw-icon-info { --aw-icon-source: url("../../../assets/design/icons/info.svg"); color: var(--aw-info-text); }
