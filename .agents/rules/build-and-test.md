@@ -4,11 +4,10 @@ paths:
   - "**/Cargo.toml"
   - "**/Cargo.lock"
 ---
-# 빌드·테스트 [사용자 결정 2026-11-03 전달, 근거 문서 없음; 환경 스크립트 .github/scripts/dev-env.sh]
-- 정확한 경로·명령 등 로컬 환경 값은 `.agents/local/build-env.md`(추적 안 함)를 본다.
-- 먼저 툴체인 환경과 `.github/scripts/dev-env.sh`를 불러온다.
-- 항상 공유 빌드 락(`flock`) 아래 `nice -n 10 cargo <cmd> -j 1`. 한 번에 한 빌드. 공유 `CARGO_TARGET_DIR` 캐시를 쓴다.
-- `cargo clean` 금지. 공유 폰트 캐시 삭제 금지.
-- `KINEKINO_LIBMPV`·`KINEKINO_MPV`는 로컬에 설치된 libmpv·mpv를 가리킨다.
-- TMPDIR은 짧은 /tmp 경로, 같은 날 정리. 오래 둘 것은 로컬 작업 영역 아래.
-- 게이트: 실패 테스트 먼저 → 전체 `cargo test` → `cargo fmt --check` → `cargo clippy --all-targets -- -D warnings`(기존 경고 수 증가 금지) → `spec check`. [AGENTS.md]
+# 빌드·테스트 [AGENTS.md, sot:kinekino/governance; 환경 스크립트 .github/scripts/dev-env.sh]
+- 모든 변경의 공통 게이트: 실패 테스트 먼저 → `cargo fmt --all --check` → `cargo clippy --workspace --all-targets --locked -- -D warnings`(기존 경고 수 증가 금지) → `cargo test --locked` → `cargo xtask lint-structure`(신규 위반 0건) → `cargo xtask spec-check`(오류 0건). Windows 게이트 크레이트 변경 시 `bash .github/scripts/windows-gate.sh`를 추가 실행한다.
+- 빌드 전 `runtime/build-cache/tmp` 디렉터리가 있어야 한다(`.cargo/config.toml`이 `TMP`/`TEMP`를 여기에 둠).
+- `cargo clean` 및 공유 폰트 캐시(`kinekino fonts fetch` 결과) 삭제 금지.
+- `KINEKINO_LIBMPV`·`KINEKINO_MPV`는 로컬에 설치된 libmpv·mpv(Linux 0.38+, Windows SHA-256 검증 `libmpv-2.dll`)를 가리킨다.
+- Windows에서는 `%TEMP%` 임시 클론을 쓰지 말고 일반 경로(예: `D:\workspace\...`)에서 작업한다.
+- **로컬 Linux 공유 빌드 부록(로컬 전용):** `.agents/local/build-env.md`(추적 안 함)가 있을 때만 공유 빌드 락(`flock`) 아래 `nice -n 10 cargo <cmd> -j 1` 규칙을 적용한다.
