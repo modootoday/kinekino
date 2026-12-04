@@ -1,3 +1,4 @@
+use super::sandbox::PluginSandboxMode;
 use super::worker::{self, PluginWorker};
 use super::{PluginManifest, wire};
 use kinekino_core::source::{
@@ -14,11 +15,21 @@ pub struct ProcessSource {
 
 impl ProcessSource {
     pub fn new(plugin: PluginManifest) -> Self {
-        Self::with_timeouts(
-            plugin,
+        Self::new_with_sandbox_mode(plugin, PluginSandboxMode::Enforced)
+    }
+
+    /// Creates a source worker with an explicit sandbox mode (default [`PluginSandboxMode::Enforced`]).
+    pub fn new_with_sandbox_mode(plugin: PluginManifest, sandbox_mode: PluginSandboxMode) -> Self {
+        let worker = PluginWorker::new(
+            plugin.clone(),
             worker::DEFAULT_CALL_TIMEOUT,
             worker::DEFAULT_IDLE_TIMEOUT,
         )
+        .with_sandbox_mode(sandbox_mode);
+        Self {
+            plugin,
+            worker: Arc::new(Mutex::new(worker)),
+        }
     }
 
     /// Test/harness entry: pin call and idle timeouts.

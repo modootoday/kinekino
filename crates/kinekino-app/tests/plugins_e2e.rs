@@ -39,7 +39,26 @@ fn list_browse_and_capability_gate_over_process() {
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["plugins"][0]["id"], "com.example.fixture");
     assert_eq!(v["plugins"][0]["media_hosts"][0], "media.example.test");
+    assert_eq!(v["plugins"][0]["unsandboxed_granted"], false);
+    assert!(
+        matches!(
+            v["plugins"][0]["sandbox"].as_str(),
+            Some("enforced" | "unavailable")
+        ),
+        "{v}"
+    );
+    assert!(v["sandbox_capabilities"]["file_access"].is_string(), "{v}");
     assert_eq!(v["rejected"].as_array().unwrap().len(), 1);
+
+    let granted_env = Env::from_pairs([
+        ("KINEKINO_PLUGIN_DIR", root.to_str().unwrap()),
+        ("KINEKINO_ALLOW_UNSANDBOXED_PLUGINS", "com.example.fixture"),
+    ]);
+    let (code_g, out_g) = run_plugins(&Args::new(["plugins", "list"]), &granted_env);
+    assert_eq!(code_g, 0);
+    let vg: serde_json::Value = serde_json::from_str(&out_g).unwrap();
+    assert_eq!(vg["plugins"][0]["sandbox"], "unsandboxed_granted");
+    assert_eq!(vg["plugins"][0]["unsandboxed_granted"], true);
 
     let plugin = kinekino_app::plugins::discovered(&env).remove(0);
     let source = ProcessSource::new(plugin);

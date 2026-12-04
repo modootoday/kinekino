@@ -1,7 +1,8 @@
 //! Long-running per-plugin catalog worker (ADR 20261106051332 §9): one OwnedFamily,
 //! JSON lines on stdin/stdout, one in-flight request, call/idle timeouts.
+use super::sandbox::{PluginSandboxMode, build_policy};
 use super::{PluginManifest, wire};
-use kinekino_core::platform::process::{Deadline, OwnedFamily, SpawnRequest};
+use kinekino_core::platform::process::{Deadline, OwnedFamily, SandboxNetwork, SpawnRequest};
 use kinekino_core::source::{SourceCapability, SourceError};
 use kinekino_process::infrastructure::os_policy::process;
 use std::fs::File;
@@ -39,6 +40,7 @@ pub struct PluginWorker {
     state: State,
     call_timeout: Duration,
     idle_timeout: Duration,
+    sandbox_mode: PluginSandboxMode,
     epoch: u64,
 }
 
@@ -59,8 +61,14 @@ impl PluginWorker {
             state: State::Stopped,
             call_timeout,
             idle_timeout,
+            sandbox_mode: PluginSandboxMode::Enforced,
             epoch: 0,
         }
+    }
+
+    pub fn with_sandbox_mode(mut self, mode: PluginSandboxMode) -> Self {
+        self.sandbox_mode = mode;
+        self
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -152,6 +160,10 @@ impl PluginWorker {
         let (stdin_reader, stdin_writer) = pipe().map_err(unavailable)?;
         let deadline = Deadline::new(Instant::now(), SPAWN_TOTAL, SPAWN_CLEANUP)
             .map_err(|e| SourceError::Unavailable(e.to_string()))?;
+        let sandbox = match self.sandbox_mode {
+            PluginSandboxMode::Enforced => Some(build_policy(&verified.cwd, SandboxNetwork::Any)),
+            PluginSandboxMode::UnsandboxedGranted => None,
+        };
         let family = process()
             .spawn(
                 SpawnRequest {
@@ -165,8 +177,7 @@ impl PluginWorker {
                     deadline,
                     source: None,
                     fault: None,
-                    // Unsandboxed until the OS sandbox adapters land (ADR 20261109051610).
-                    sandbox: None,
+                    sandbox,
                 },
                 None,
             )
