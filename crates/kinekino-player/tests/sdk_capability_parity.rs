@@ -303,6 +303,7 @@ fn actual_cli_capabilities_schemas_and_unsupported_dispatch_match_injected_clien
                     | "reviews.media.prepare"
                     | "reviews.media.inspect"
                     | "production.export_snapshot"
+                    | "production.segment_subject"
             );
             if export
                 || subtitle_export

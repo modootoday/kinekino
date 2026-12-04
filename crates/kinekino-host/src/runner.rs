@@ -519,8 +519,14 @@ fn execute_local(args: &[String], request: Request) -> Response {
         }
     }
     // Pure PNG operations must not discover or start a media decoder.
-    if request.command == "production.export_snapshot"
-        || request.command == "schema" && request.payload["command"] == "production.export_snapshot"
+    if matches!(
+        request.command.as_str(),
+        "production.export_snapshot" | "production.segment_subject"
+    ) || request.command == "schema"
+        && matches!(
+            request.payload["command"].as_str(),
+            Some("production.export_snapshot" | "production.segment_subject")
+        )
     {
         let client = PlayerSdk::default();
         let client = client.with_snapshot_export(

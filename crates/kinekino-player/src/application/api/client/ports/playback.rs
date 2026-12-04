@@ -10,6 +10,13 @@ pub trait PlaybackClient: ApplicationClient {
     ) -> Result<crate::application::snapshot_export::ExportedSnapshot, ApiError> {
         review_call(self, context, "production.export_snapshot", input)
     }
+    fn segment_subject(
+        &self,
+        context: RequestContext,
+        input: crate::domain::segment_subject::SegmentSubjectRequest,
+    ) -> Result<crate::domain::segment_subject::SegmentSubjectReceipt, ApiError> {
+        review_call(self, context, "production.segment_subject", input)
+    }
     fn playback_control(
         &self,
         context: RequestContext,
