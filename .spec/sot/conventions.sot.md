@@ -4,7 +4,7 @@ title: kinekino 설계 계층·4원칙·네이밍 컨벤션
 status: active
 verify: cargo xtask lint-structure
 created: 2026-10-29
-updated: 2026-10-30
+updated: 2026-12-04
 rel:
   governs: [crates]
 ---
@@ -13,7 +13,7 @@ rel:
 
 ## Rule
 
-kinekino의 모든 코드·디렉토리·이름에 적용하는 정본이다. 우선순위는 L0(Rust/Cargo 표준) > L1(4원칙: 단일책임·플랫파일나열금지·모듈화·맥락기반 디렉토리) > L2(네이밍: 환경변수 `KINEKINO_*`, 바이너리 `kinekino`) > L3(AGENTS.md 운영 규칙)이며, 충돌하면 표준이 이긴다.
+kinekino의 모든 코드·디렉토리·이름에 적용하는 정본이다. 에이전트·휴먼·컨벤션·아키텍처 4축 통합 규칙은 [[sot:kinekino/governance]]를 따른다. 우선순위는 L0(Rust/Cargo 표준) > L1(4원칙: 단일책임·플랫파일나열금지·모듈화·맥락기반 디렉토리) > L2(네이밍: 환경변수 `KINEKINO_*`, 바이너리 `kinekino`) > L3(AGENTS.md 운영 규칙)이며, 충돌하면 표준이 이긴다.
 
 아래 본문은 [[plan:kinekino/20261029135636]] §0–3에서 옮겼다(그 계획에는 이 문서를 가리키는 링크만 남김).
 
@@ -53,8 +53,8 @@ kinekino/
 ├── xtask/                # 개발 자동화 (cargo xtask 관례; Rust-only 원칙과 일치)
 ├── assets/  docs/  runtime/(git 제외)
 ```
-- 루트 `[package]`(현 `kinekino-player`, 1,321 .rs / 253,140줄 [사실])는 **없앤다** → virtual manifest. 근거: 루트 lib 하나가 GUI·CLI·OS 어댑터를 모두 가져 Linux check 실패 9건의 원인([사실], baseline).
-- 모든 크레이트 공통 메타·의존 버전은 `[workspace.package]`, `[workspace.dependencies]`, 린트는 `[workspace.lints]`.
+- 루트 `Cargo.toml`은 **virtual manifest**(`[workspace]`만 보유, 루트 `[package]` 없음)를 유지한다.
+- 모든 크레이트 공통 메타·의존 버전은 `[workspace.package]`, `[workspace.dependencies]`, 린트는 `[workspace.lints]`에서 상속한다(`r-ver`로 강제).
 
 #### 1.3 표준 vs 원칙 충돌·예외 표
 | 지점 | 표준 | 4대 원칙 요구 | 결정 |
@@ -105,7 +105,7 @@ kinekino/
 - R9. 크레이트 경계 = 배포·OS·의존성 경계. OS 종속 의존(wry, webview2-com, windows)은 **`kinekino-platform-*` 크레이트에만** 존재.
 - R10. 기본 가시성 `pub(crate)`; 크레이트 공개 API는 `lib.rs` re-export로만. 맥락 간 접근은 맥락의 `mod.rs` 공개 항목만 (deep path `a::b::c::d` 접근 금지, 2단계까지).
 - R11. 포트(trait)는 사용하는 쪽(core) 정의, 어댑터는 구현 쪽. `#[cfg(...)]`는 **platform 선택 지점 한 곳**(`kinekino-platform/src/lib.rs`)에서만. 현 `cfg(windows)` 계열 189회 [사실] → 목표 ≤10.
-- R11a. (ADR 0003, adr:kinekino/20261029155443) 크로스 OS 경계 lint 5종 R-cfg·R-dep·R-ver·R-entry·R-port는 `cargo xtask lint-structure`가 검사한다. 크레이트 등급 단일 원천은 `xtask/src/structure/boundary/mod.rs` `CLASSES`. 포트 규약(`ErrorCode`·`Registry`·`drain_events`·비밀값은 `CredentialStore`)은 `kinekino-core::port`. 진입은 `main → kinekino_app::entry`.
+- R11a. (ADR 0003, adr:kinekino/20261029155443) 크로스 OS·호스트 경계 lint 6종 `r-cfg`·`r-dep`·`r-ver`·`r-entry`·`r-port`·`r-src`는 `cargo xtask lint-structure`가 검사한다. 크레이트 등급 단일 원천은 `xtask/src/structure/boundary/mod.rs` `CLASSES`다. 포트 규약(`ErrorCode`·`Registry`·`drain_events`·`CredentialStore`·`BrowserProtocolSession`)은 `kinekino-core::port`에 둔다. 진입은 `main → kinekino_app::entry`로 고정한다.
 - R12. 순환 의존 금지 (`cargo xtask lint-deps`: §4 방향 위반 검출, `cargo-deny`/`cargo metadata` 기반).
 
 #### 2.4 맥락기반디렉토리구조
@@ -132,11 +132,11 @@ kinekino/
 | 설정 키 (TOML) | snake_case, 맥락 테이블: `[playback] mpv_path=` | 파일 `kinekino.toml` |
 | 제품 식별 | **단 한 곳**: `crates/kinekino-core/src/product/identity.rs` (`PRODUCT_ID="kinekino"`, `DISPLAY_NAME_KO="키네키노"`, `DISPLAY_NAME_EN="Kinekino"`, `BUNDLE_ID="com.kinekino.app"`). 표시명은 다른 코드에 리터럴 금지 (grep lint) | 현 `src/domain/product.rs` 계승 [추정] |
 | 프로토콜/데이터 ID 접두어 | 역도메인 `com.kinekino.<context>.<kind>.v<N>`; 표시명과 무관하게 고정 | `com.kinekino.projects.manifest.v1` (현 `kinekino.player.proposals` 등 → 마이그레이션) |
-| 문서 | kebab-case.md; spec `docs/specs/<context>/<topic>.md`; ADR `docs/adr/NNNN-kebab-title.md`(4자리 일련, 날짜는 front-matter); plan `docs/plans/<context>/<topic>.md` | `docs/adr/0001-browser-engine-port.md` |
+| 문서 | `.spec/` 하위 `spec` CLI로 관리(`spec new sot\|adr\|plan\|guide\|evidence\|change … --write`), 파일명 직접 작성 금지 | `sot:kinekino/governance`, `adr:kinekino/20261109051610` |
 | 테스트 함수 | `<행동>_<조건>_<기대>` snake | `import_cancelled_keeps_source` |
-| 브랜치 | `<type>/<context>-<topic>`; type ∈ feat, fix, refactor, docs, chore, spike, lab | `refactor/core-playback-split` |
-| 커밋 | Conventional Commits `<type>(<crate|context>): <요약>`; 본문에 검증 결과·미검증 구분(기존 규칙 계승) | `refactor(kinekino-browser): extract BrowserEngine port` |
-| 금지 문자열 | `oink`, `오잉크`, (lab 밖) `source` — CI grep | |
+| 브랜치 | `<provider>/<topic>` 또는 `<type>/<context>-<topic>`(에이전트 브랜치는 제공자 접두어 필수, C1.2) | `claude/fix-resume`, `antigravity/m3-windows-credential-manager` |
+| 커밋 | Conventional Commits `<type>(<scope>): <요약>`(명령형, ≤72자, H1–H7); 기계 trailer 금지(C10.3), 작성자 `@users.noreply.github.com`(C10.5) | `feat(platform-windows): add Windows Credential Manager store adapter` |
+| 공개 표면 금지어 | CI 시크릿 `KINEKINO_DENY_TERMS` 기반 fail-closed 검사(`cargo xtask deny-terms`, [[adr:kinekino/20261116065239]]); 금지어 목록은 저장소에 두지 않는다 | `Public surface` 필수 체크 |
 
 ---
 

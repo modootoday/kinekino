@@ -4,6 +4,7 @@
 주제별 규칙은 `.agents/rules/`(색인 `.agents/rules/README.md`), 절차는 `.agents/skills/`, 역할 정의는 `.agents/agents/`에 있다.
 
 ## 항상 지키는 것
+- 에이전트·휴먼·컨벤션·아키텍처 4축 통합 거버넌스 정본은 `sot:kinekino/governance`(`.agents/rules/governance.md` 요약)다.
 - 사용자가 지정한 단일책임원칙, 모듈화, 계층형 디렉터리 구조를 모든 구현과 설계에 우선 적용한다. 상세 `sot:kinekino/conventions`, 검사 `cargo xtask lint-structure`.
 - 모든 개발 코드(제품, 테스트, 벤치마크, 개발 도구)는 Rust로 쓴다. 사용자가 요청한 React/TSX UI 선언과 Meari 변환 입출력만 예외다. 외부 엔진·모델·OS 도구는 Rust 어댑터로 연결한다.
 - 계층: `domain`(정책·값 객체) / `application`(유스케이스·포트) / `infrastructure`(외부 기술 어댑터) / `presentation`(UI·입력) / `main.rs`(조립). 거대 `utils` 모듈 금지.
