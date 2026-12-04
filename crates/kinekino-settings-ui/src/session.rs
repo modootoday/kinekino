@@ -28,6 +28,8 @@ pub struct Session {
     counts: BTreeMap<&'static str, i64>,
     host_counts: BTreeMap<&'static str, i64>,
     page: Value,
+    /// Current choice selections mirrored into props for segmented active pill rendering.
+    choices: BTreeMap<usize, String>,
     /// Errors of the last rejected apply, shown until the next page or apply.
     errors: Vec<String>,
     /// The limit dialog was answered; keep it hidden on later prop updates.
@@ -36,8 +38,8 @@ pub struct Session {
     maximized: bool,
 }
 
-fn to_meari(
-    props: impl IntoIterator<Item = (&'static str, Value)>,
+fn to_meari<K: Into<String>>(
+    props: impl IntoIterator<Item = (K, Value)>,
 ) -> BTreeMap<String, MeariValue> {
     props
         .into_iter()
@@ -46,7 +48,7 @@ fn to_meari(
                 Value::Bool(b) => MeariValue::Bool(b),
                 other => MeariValue::String(other.as_str().unwrap_or_default().to_owned()),
             };
-            (k.to_owned(), v)
+            (k.into(), v)
         })
         .collect()
 }
@@ -75,6 +77,17 @@ fn text(value: Option<&StateValue>) -> Option<StateText> {
     }
 }
 
+fn initial_choices(page: &Value) -> BTreeMap<usize, String> {
+    page["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, f)| f["kind"].as_str() == Some("choice"))
+        .map(|(i, f)| (i, f["value"].as_str().unwrap_or_default().to_owned()))
+        .collect()
+}
+
 impl Session {
     /// Mounts the page as a Meari document (fixed rows, initial values in source state).
     pub fn mount(page: Value) -> Result<(Self, InteractiveDocument), String> {
@@ -98,12 +111,14 @@ impl Session {
         )?;
         let counts = BUTTONS.iter().map(|b| (*b, 0)).collect();
         let host_counts = HOST_BUTTONS.iter().map(|b| (*b, 0)).collect();
+        let choices = initial_choices(&page);
         Ok((
             Self {
                 rows,
                 counts,
                 host_counts,
                 page,
+                choices,
                 errors: Vec::new(),
                 dialog_dismissed: false,
                 maximized: false,
@@ -167,21 +182,102 @@ impl Session {
                     row.shown = source::shown(&row.kind, &field["value"]);
                 }
             }
+            self.choices = initial_choices(&page);
             self.page = page;
         }
         self.errors = errors.to_vec();
         self.props()
     }
 
+    /// Reads current choice selections from the document state; true when any changed.
+    pub fn refresh_choices(&mut self, document: &InteractiveDocument) -> Result<bool, String> {
+        let state = state(document)?;
+        let mut changed = false;
+        for (row_idx, row) in self.rows.iter().enumerate() {
+            if row.kind != "choice" {
+                continue;
+            }
+            if let Some(StateText::Text(val)) = text(state.get(&row.slot)) {
+                let field_idx = self.field_index(row_idx);
+                if self.choices.get(&field_idx) != Some(&val) {
+                    self.choices.insert(field_idx, val);
+                    changed = true;
+                }
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Syncs choice props into the mounted document when local choice state changed.
+    pub fn sync(&mut self, document: &mut InteractiveDocument) -> Result<(), String> {
+        if self.refresh_choices(document)? {
+            document.update_module_props(self.props())?;
+        }
+        Ok(())
+    }
+
     /// Every declared document prop for the current state. Meari rejects partial
     /// updates ("exact declared bindings required"), so caption changes send this too.
     pub fn props(&self) -> BTreeMap<String, MeariValue> {
         let mut props = to_meari(source::props(&self.page, &self.errors));
+        for (&index, val) in &self.choices {
+            props.insert(format!("choice{index}"), MeariValue::String(val.clone()));
+            if let Some(opts) = self.page["fields"][index]["options"].as_array() {
+                for (o, option) in opts.iter().filter_map(Value::as_str).enumerate() {
+                    props.insert(
+                        format!("choiceClass{index}_{o}"),
+                        MeariValue::String(
+                            if option == val {
+                                "aw-button aw-button-compact aw-choice-active"
+                            } else {
+                                "aw-button aw-button-compact"
+                            }
+                            .into(),
+                        ),
+                    );
+                }
+            }
+        }
         props.extend(to_meari(source::maximize_props(self.maximized)));
         if self.dialog_dismissed {
             props.insert("dialogOpen".into(), MeariValue::Bool(false));
+            props.insert("dialogTab".into(), MeariValue::String("-1".into()));
         }
         props
+    }
+
+    /// Resets choice props back to the page baseline (used after `reset`).
+    pub fn reset_choices(&mut self) {
+        self.choices = initial_choices(&self.page);
+    }
+
+    /// Ensures DOM/AccessKit focus never stays on a hidden or disabled element.
+    pub fn guard_hidden_focus(document: &mut InteractiveDocument) {
+        if document.renderer.document.get_focussed_node_id().is_none() {
+            return;
+        }
+        document.renderer.document.resolve(0.0);
+        let Some(fid) = document.renderer.document.get_focussed_node_id() else {
+            return;
+        };
+        if node_hidden_or_disabled(&document.renderer.document, fid) {
+            document.renderer.document.clear_focus();
+        }
+    }
+
+    /// Button id that `Escape` activates for the current dialog visibility.
+    pub fn escape_target_id(document: &InteractiveDocument) -> &'static str {
+        let base = &*document.renderer.document;
+        let dialog_open = base
+            .get_element_by_id("dialog")
+            .and_then(|id| base.get_node(id))
+            .is_some_and(|n| n.attr(blitz_dom::local_name!("hidden")).is_none());
+        if dialog_open { "dialogCancel" } else { "close" }
+    }
+
+    /// Activates the Escape action directly against a mounted document (used in tests).
+    pub fn handle_escape(document: &mut InteractiveDocument) -> Result<(), String> {
+        activate(document, Self::escape_target_id(document))
     }
 
     /// The limit dialog was answered (continue/cancel): later updates keep it closed.
@@ -280,6 +376,39 @@ impl Session {
         }
         Ok(out)
     }
+}
+
+fn node_hidden_or_disabled(dom: &blitz_dom::BaseDocument, id: blitz_dom::NodeId) -> bool {
+    use blitz_dom::local_name;
+    let Some(node) = dom.get_node(id) else {
+        return true;
+    };
+    if node.attr(local_name!("disabled")).is_some()
+        || node.attr(local_name!("aria-disabled")) == Some("true")
+    {
+        return true;
+    }
+    let mut cur = Some(id);
+    while let Some(nid) = cur {
+        let Some(anc) = dom.get_node(nid) else {
+            return true;
+        };
+        if anc.attr(local_name!("hidden")).is_some()
+            || anc.attr(local_name!("aria-hidden")) == Some("true")
+            || anc.attr(local_name!("inert")).is_some()
+            || anc.primary_styles().is_some_and(|s| {
+                s.clone_display().is_none()
+                    || matches!(
+                        dom.resolved_style_value(nid, "visibility").as_str(),
+                        "hidden" | "collapse"
+                    )
+            })
+        {
+            return true;
+        }
+        cur = anc.parent;
+    }
+    false
 }
 
 pub fn path_of(document: &InteractiveDocument, id: &str) -> Result<String, String> {
