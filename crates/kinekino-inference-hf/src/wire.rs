@@ -27,7 +27,9 @@ pub fn encode(req: &InferenceRequest) -> Option<(String, Value)> {
             format!("/hf-inference/models/{model}/pipeline/feature-extraction"),
             json!({"inputs": text}),
         ),
-        InferenceRequest::Diarize { .. } | InferenceRequest::SegmentSubject { .. } => return None,
+        InferenceRequest::Diarize { .. }
+        | InferenceRequest::SegmentSubject { .. }
+        | InferenceRequest::EstimateDepth { .. } => return None,
     })
 }
 
@@ -93,7 +95,9 @@ pub fn decode(req: &InferenceRequest, body: &[u8]) -> Result<Output, InferenceEr
                 .collect::<Result<_, _>>()?;
             Ok(Output::Embed { vector })
         }
-        InferenceRequest::Diarize { .. } | InferenceRequest::SegmentSubject { .. } => {
+        InferenceRequest::Diarize { .. }
+        | InferenceRequest::SegmentSubject { .. }
+        | InferenceRequest::EstimateDepth { .. } => {
             Err(InferenceError::Unsupported(req.task().name().into()))
         }
     }

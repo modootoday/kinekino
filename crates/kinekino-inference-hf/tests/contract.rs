@@ -222,6 +222,17 @@ fn cancel_missing_token_unsupported_and_offline() {
             &|| false,
         ),
     );
+    contract::check_unsupported(
+        "estimate-depth",
+        hf.run(
+            &InferenceRequest::EstimateDepth {
+                model: "d".into(),
+                image: vec![],
+                depth_kind: kinekino_inference::DepthKind::Relative,
+            },
+            &|| false,
+        ),
+    );
     let mut offline = backend("http://127.0.0.1:9", 0, true);
     let e = offline.run(&gen_req, &|| false).unwrap_err();
     assert_eq!(e.to_port_error().code, ErrorCode::Unavailable);
