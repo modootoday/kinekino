@@ -253,6 +253,7 @@ fn main() -> Result<(), String> {
             smoke: capture.is_some(),
             capture,
             mockup: studio.map(|(m, _)| m),
+            ..Options::default()
         },
     )?;
     println!(
