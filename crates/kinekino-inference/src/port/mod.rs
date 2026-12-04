@@ -11,16 +11,83 @@ pub use error::InferenceError;
 use kinekino_core::port::Adapter;
 use serde::{Deserialize, Serialize};
 
+/// Depth representation requested/returned by `EstimateDepth`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DepthKind {
+    Relative,
+    Metric,
+}
+
+/// Type-safe depth unit separation: relative depth NEVER carries meter bounds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DepthUnit {
+    /// Dimensionless normalized depth/disparity in `[0.0, 1.0]` (never meters).
+    Relative,
+    /// Calibrated metric depth bounds in meters (`0.0 < min_meters <= max_meters`, finite).
+    Metric { min_meters: f64, max_meters: f64 },
+}
+
+impl DepthUnit {
+    pub fn kind(self) -> DepthKind {
+        match self {
+            Self::Relative => DepthKind::Relative,
+            Self::Metric { .. } => DepthKind::Metric,
+        }
+    }
+
+    pub fn validate(self) -> Result<(), InferenceError> {
+        if let Self::Metric {
+            min_meters,
+            max_meters,
+        } = self
+            && (!min_meters.is_finite()
+                || !max_meters.is_finite()
+                || min_meters <= 0.0
+                || min_meters > max_meters)
+        {
+            return Err(InferenceError::Protocol(
+                "metric depth bounds must be finite with 0 < min_meters <= max_meters".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Typed task input. Media is passed as bytes of a cut segment/frame, never a whole video.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "task", rename_all = "snake_case")]
 pub enum InferenceRequest {
-    Transcribe { model: String, audio: Vec<u8> },
-    Diarize { model: String, audio: Vec<u8> },
-    Ocr { model: String, image: Vec<u8> },
-    SegmentSubject { model: String, image: Vec<u8> },
-    Generate { model: String, prompt: String },
-    Embed { model: String, text: String },
+    Transcribe {
+        model: String,
+        audio: Vec<u8>,
+    },
+    Diarize {
+        model: String,
+        audio: Vec<u8>,
+    },
+    Ocr {
+        model: String,
+        image: Vec<u8>,
+    },
+    SegmentSubject {
+        model: String,
+        image: Vec<u8>,
+    },
+    Generate {
+        model: String,
+        prompt: String,
+    },
+    Embed {
+        model: String,
+        text: String,
+    },
+    EstimateDepth {
+        model: String,
+        image: Vec<u8>,
+        depth_kind: DepthKind,
+    },
 }
 
 impl InferenceRequest {
@@ -32,6 +99,7 @@ impl InferenceRequest {
             Self::SegmentSubject { .. } => Task::SegmentSubject,
             Self::Generate { .. } => Task::Generate,
             Self::Embed { .. } => Task::Embed,
+            Self::EstimateDepth { .. } => Task::EstimateDepth,
         }
     }
     pub fn model(&self) -> &str {
@@ -41,14 +109,17 @@ impl InferenceRequest {
             | Self::Ocr { model, .. }
             | Self::SegmentSubject { model, .. }
             | Self::Generate { model, .. }
-            | Self::Embed { model, .. } => model,
+            | Self::Embed { model, .. }
+            | Self::EstimateDepth { model, .. } => model,
         }
     }
     /// Bytes that would leave the machine (consent and cost estimates use it).
     pub fn payload_len(&self) -> usize {
         match self {
             Self::Transcribe { audio, .. } | Self::Diarize { audio, .. } => audio.len(),
-            Self::Ocr { image, .. } | Self::SegmentSubject { image, .. } => image.len(),
+            Self::Ocr { image, .. }
+            | Self::SegmentSubject { image, .. }
+            | Self::EstimateDepth { image, .. } => image.len(),
             Self::Generate { prompt, .. } => prompt.len(),
             Self::Embed { text, .. } => text.len(),
         }
@@ -66,12 +137,31 @@ pub struct Chunk {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "task", rename_all = "snake_case")]
 pub enum Output {
-    Transcribe { text: String, chunks: Vec<Chunk> },
-    Diarize { segments: Vec<(f64, f64, String)> },
-    Ocr { text: String },
-    SegmentSubject { mask_png: Vec<u8> },
-    Generate { text: String },
-    Embed { vector: Vec<f32> },
+    Transcribe {
+        text: String,
+        chunks: Vec<Chunk>,
+    },
+    Diarize {
+        segments: Vec<(f64, f64, String)>,
+    },
+    Ocr {
+        text: String,
+    },
+    SegmentSubject {
+        mask_png: Vec<u8>,
+    },
+    Generate {
+        text: String,
+    },
+    Embed {
+        vector: Vec<f32>,
+    },
+    EstimateDepth {
+        depth_png: Vec<u8>,
+        unit: DepthUnit,
+        width_px: u32,
+        height_px: u32,
+    },
 }
 
 impl Output {
@@ -83,6 +173,7 @@ impl Output {
             Self::SegmentSubject { .. } => Task::SegmentSubject,
             Self::Generate { .. } => Task::Generate,
             Self::Embed { .. } => Task::Embed,
+            Self::EstimateDepth { .. } => Task::EstimateDepth,
         }
     }
 }

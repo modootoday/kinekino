@@ -11,16 +11,18 @@ pub enum Task {
     SegmentSubject,
     Generate,
     Embed,
+    EstimateDepth,
 }
 
 impl Task {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Transcribe,
         Self::Diarize,
         Self::Ocr,
         Self::SegmentSubject,
         Self::Generate,
         Self::Embed,
+        Self::EstimateDepth,
     ];
     pub const fn name(self) -> &'static str {
         match self {
@@ -30,6 +32,7 @@ impl Task {
             Self::SegmentSubject => "segment-subject",
             Self::Generate => "generate",
             Self::Embed => "embed",
+            Self::EstimateDepth => "estimate-depth",
         }
     }
     const fn bit(self) -> u8 {

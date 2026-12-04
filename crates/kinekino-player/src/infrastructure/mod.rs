@@ -43,6 +43,7 @@ pub mod noto_fonts;
 pub mod os_policy;
 #[cfg(windows)]
 pub mod playback_workspace;
+pub mod projection;
 pub mod projects;
 pub mod proposals;
 pub mod protocol_provider;

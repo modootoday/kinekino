@@ -3,6 +3,7 @@
 //! Only cut segments leave the machine, never the whole track. Translation, OCR and
 //! diarization executors share the same consent, guard and cancel gate (`step`).
 mod audio;
+mod depth;
 mod diarize;
 mod ocr;
 mod segment;
@@ -14,6 +15,7 @@ mod tests_ai;
 mod translate;
 
 pub use audio::{SpeechRegion, speech_regions, wav_segment};
+pub use depth::{DepthError, DepthFrame, DepthOutcome, estimate_depth};
 pub use diarize::{Diarization, SpeakerSegment, assign_speakers, diarize};
 pub use ocr::{Frame, OcrSpans, ocr_frames};
 pub use segment::{

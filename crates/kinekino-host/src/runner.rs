@@ -9,6 +9,8 @@ pub mod adblock;
 mod asset_build;
 #[path = "runner/in_process.rs"]
 mod in_process;
+#[path = "runner/projection.rs"]
+mod projection;
 #[path = "runner/transport_timeout.rs"]
 mod transport_timeout;
 pub use in_process::execute_value;
@@ -527,21 +529,8 @@ fn execute_local(args: &[String], request: Request) -> Response {
             return PlayerSdk::default().execute(request);
         }
     }
-    // Pure PNG operations must not discover or start a media decoder.
-    if matches!(
-        request.command.as_str(),
-        "production.export_snapshot" | "production.segment_subject"
-    ) || request.command == "schema"
-        && matches!(
-            request.payload["command"].as_str(),
-            Some("production.export_snapshot" | "production.segment_subject")
-        )
-    {
-        let client = PlayerSdk::default();
-        let client = client.with_snapshot_export(
-            kinekino_player::infrastructure::snapshot_export::PngSnapshotExport,
-        );
-        return client.execute(request);
+    if let Some(response) = projection::try_execute_pure_png(&request) {
+        return response;
     }
     let historical = match kinekino_player::application::launch::historical_verifier(args) {
         Ok(config) => config,

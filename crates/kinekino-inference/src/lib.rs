@@ -12,7 +12,7 @@ pub mod settings;
 pub use budget::{CostGuard, GuardDecision, LedgerEntry};
 pub use consent::{Consent, ConsentScope};
 pub use port::{
-    Chunk, InferenceBackend, InferenceCaps, InferenceError, InferenceKind, InferenceRequest,
-    InferenceResponse, Provenance, Task,
+    Chunk, DepthKind, DepthUnit, InferenceBackend, InferenceCaps, InferenceError, InferenceKind,
+    InferenceRequest, InferenceResponse, Provenance, Task,
 };
 pub use settings::{InferenceMode, InferenceSettings};
