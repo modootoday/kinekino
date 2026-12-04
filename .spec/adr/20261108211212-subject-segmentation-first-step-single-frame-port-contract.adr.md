@@ -3,7 +3,7 @@ id: adr:kinekino/20261108211212
 title: "Subject segmentation first step: single-frame port contract"
 status: active
 created: 2026-11-08T21:12:12Z
-updated: 2026-11-08T21:13:02Z
+updated: 2026-12-04T14:22:22Z
 rel:
   governs: [crates/kinekino-inference/src/executor, crates/kinekino-inference/src/port]
   depends_on: [adr:kinekino/20261029113535]
@@ -101,3 +101,5 @@ skill: modoo skills에서 `subject-cutout-alpha-matte-check`를 찾아 설명을
 3. 여러 프레임의 track 연결, 포함/제외 점·브러시 보정, 구간 분할.
 4. 실제 백엔드 어댑터와 `production.segment_subject` CLI 연결(추론 승인 뒤).
 5. 투영 패키지(SB-5의 투영 부분).
+
+- 2026-12-04 PR 1-1 보완(adr:kinekino/20261204142149): 다각형 추출(polygon_px, SubjectMask Unreviewed) 및 로컬 PNG + 명시적 MockBackend 전용 production.segment_subject CLI/SDK 배선을 PR 1-1 범위에 포함한다. PlayerSdk::default()는 unsupported를 유지하며 유료·원격 추론 및 모델 다운로드는 계속 금지한다.
