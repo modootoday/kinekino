@@ -295,9 +295,27 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
             "browseErrorTab".to_owned(),
             tab(view.browsing && error_empty),
         ),
+        ("chromeTab".to_owned(), tab(!view.fullscreen)),
+        ("skipTab".to_owned(), tab(view.has_media && view.skip_offer)),
+        (
+            "startOpenTab".to_owned(),
+            tab(!view.has_media && !view.browsing),
+        ),
+        (
+            "startBrowseTab".to_owned(),
+            tab(!view.has_media && !view.browsing && view.has_browse_plugin),
+        ),
+        (
+            "transportTab".to_owned(),
+            tab(view.controls_visible || !view.has_media),
+        ),
         ("panelTab".to_owned(), tab(panel_visible)),
         ("menuTab".to_owned(), tab(view.menu_open)),
         ("contextTab".to_owned(), tab(view.context_menu.is_some())),
+        (
+            "ctxBrowseTab".to_owned(),
+            tab(view.context_menu.is_some() && view.has_browse_plugin),
+        ),
         (
             "rowsClass".to_owned(),
             t(if view.browse_grid {

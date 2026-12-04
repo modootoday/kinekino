@@ -9,8 +9,11 @@ use crate::source::View;
 use blitz_dom::{NodeId, local_name};
 use meari_native::domain::widgets::Action;
 use meari_native::infrastructure::document::InteractiveDocument;
-use winit::event::KeyEvent;
-use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::event::{ElementState, KeyEvent};
+use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy)]
 pub(super) enum MenuMove {
@@ -18,6 +21,27 @@ pub(super) enum MenuMove {
     Prev,
     First,
     Last,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct KeyInput<'a> {
+    pub pressed: bool,
+    pub physical: PhysicalKey,
+    pub plain: Option<&'a Key>,
+    pub logical: Option<&'a Key>,
+    pub repeat: bool,
+}
+
+impl<'a> From<&'a KeyEvent> for KeyInput<'a> {
+    fn from(key: &'a KeyEvent) -> Self {
+        Self {
+            pressed: key.state == ElementState::Pressed,
+            physical: key.physical_key,
+            plain: Some(&key.key_without_modifiers),
+            logical: Some(&key.logical_key),
+            repeat: key.repeat,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -31,11 +55,13 @@ pub(super) struct FocusTracker {
     context: bool,
 }
 
-fn effective_code(key: &KeyEvent) -> Option<KeyCode> {
-    match key.physical_key {
+fn effective_code(key: KeyInput<'_>) -> Option<KeyCode> {
+    match key.physical {
         PhysicalKey::Code(c) => Some(c),
-        _ => logical_key_code(&key.key_without_modifiers)
-            .or_else(|| logical_key_code(&key.logical_key)),
+        _ => key
+            .plain
+            .and_then(logical_key_code)
+            .or_else(|| key.logical.and_then(logical_key_code)),
     }
 }
 
@@ -264,7 +290,25 @@ pub(super) fn sync_focus(doc: &mut InteractiveDocument, view: &View, tracker: &m
     guard_hidden_focus(doc, view);
 }
 
+fn menu_handles(code: KeyCode) -> bool {
+    matches!(
+        code,
+        KeyCode::Escape
+            | KeyCode::ArrowDown
+            | KeyCode::ArrowUp
+            | KeyCode::Home
+            | KeyCode::End
+            | KeyCode::Tab
+            | KeyCode::Enter
+            | KeyCode::Space
+    )
+}
+
 impl<E: Engine> Shared<E> {
+    fn menu_open(&self) -> bool {
+        self.controller.view.menu_open || self.controller.view.context_menu.is_some()
+    }
+
     /// A text field has focus, so keys are typing rather than player shortcuts.
     fn typing(&self) -> bool {
         self.handle
@@ -326,16 +370,19 @@ impl<E: Engine> Shared<E> {
         }
     }
 
-    /// A pressed key; true when the key was handled here and must not also reach the document.
-    pub(super) fn key(&mut self, mods: ModifiersState, key: &KeyEvent) -> bool {
+    /// True when the key event was handled here and must not also reach `driver.window_event`.
+    pub(super) fn suppress_key(&mut self, mods: ModifiersState, key: KeyInput<'_>) -> bool {
         let code = effective_code(key);
+        if !key.pressed {
+            return (self.menu_open() && code.is_some_and(menu_handles))
+                || (!self.typing() && player_only(key));
+        }
         if let Some(c) = code
             && self.menu_key(mods, c)
         {
             return true;
         }
-        let typing = self.typing();
-        if typing {
+        if self.typing() {
             if code == Some(KeyCode::Enter) {
                 self.collect();
                 let query = self.session.query().to_owned();
@@ -343,14 +390,14 @@ impl<E: Engine> Shared<E> {
             } else if code == Some(KeyCode::Escape) {
                 self.run(Command::ExitFullscreen);
             }
-            return true;
+            return false;
         }
-        let physical = match key.physical_key {
+        let physical = match key.physical {
             PhysicalKey::Code(c) => Some(c),
             _ => None,
         };
-        let cmd = shortcut_event(mods, physical, Some(&key.key_without_modifiers), key.repeat)
-            .or_else(|| shortcut_event(mods, physical, Some(&key.logical_key), key.repeat));
+        let cmd = shortcut_event(mods, physical, key.plain, key.repeat)
+            .or_else(|| shortcut_event(mods, physical, key.logical, key.repeat));
         match cmd {
             Some(Command::ContextMenu(_, _)) => {
                 self.focus.prior = self.handle.try_with(focused_id).ok().flatten();
@@ -363,7 +410,7 @@ impl<E: Engine> Shared<E> {
                     (viewport.0 / 2.0, viewport.1 / 2.0),
                     viewport,
                     v.fullscreen,
-                    v.controls_visible,
+                    v.controls_visible || !v.has_media,
                 );
                 self.controller.view.context_menu_max_height = Some(placed.max_height);
                 self.run(Command::ContextMenu(placed.left, placed.top));
@@ -376,16 +423,16 @@ impl<E: Engine> Shared<E> {
             }
             Some(command) => {
                 self.run(command);
-                false
+                player_only(key)
             }
-            None => false,
+            None => player_only(key),
         }
     }
 }
 
 /// Player keys the document must not also act on: Space would press a focused button,
 /// and Up/Down would step a focused slider on top of the volume step.
-pub(super) fn player_only(key: &KeyEvent) -> bool {
+fn player_only(key: KeyInput<'_>) -> bool {
     matches!(
         effective_code(key),
         Some(KeyCode::Space | KeyCode::ArrowUp | KeyCode::ArrowDown)
@@ -399,201 +446,5 @@ pub(super) fn to_top(doc: &mut InteractiveDocument) {
         if let Some(node) = dom.get_element_by_id(id) {
             dom.scroll_to(node, 0.0, 0.0, blitz_dom::ScrollBehavior::Instant);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::session::{Session, activate, meari_props};
-    use meari_native::application::Renderer;
-
-    struct Harness(View, InteractiveDocument, FocusTracker);
-    impl Harness {
-        fn new(view: View) -> Self {
-            let (_, mut doc) = Session::mount_with(&view, None).unwrap();
-            doc.update_module_props(meari_props(&view)).unwrap();
-            let mut tracker = FocusTracker::default();
-            sync_focus(&mut doc, &view, &mut tracker);
-            Self(view, doc, tracker)
-        }
-        fn sync(&mut self, mutate: impl FnOnce(&mut View)) {
-            mutate(&mut self.0);
-            self.1.update_module_props(meari_props(&self.0)).unwrap();
-            sync_focus(&mut self.1, &self.0, &mut self.2);
-        }
-        fn valid(&mut self) {
-            let vp = self.1.viewport.clone();
-            self.1.renderer.rasterize(&vp).unwrap();
-            let u = self.1.renderer.document.build_accessibility_tree();
-            assert!(
-                u.nodes.iter().any(|(id, _)| *id == u.focus),
-                "AccessKit focused {:?} (dom {:?}) missing",
-                u.focus,
-                focused_id(&self.1)
-            );
-        }
-        fn hide(&mut self, focus: &str, mutate: impl FnOnce(&mut View)) {
-            assert!(focus_id(&mut self.1, focus));
-            assert_eq!(focused_id(&self.1).as_deref(), Some(focus));
-            self.sync(mutate);
-            assert_ne!(focused_id(&self.1).as_deref(), Some(focus));
-            self.valid();
-        }
-    }
-
-    fn browse_view(search: bool, more: bool, mood: &'static str, rows: &[&str]) -> View {
-        View {
-            browsing: true,
-            browse_heading: "샘플 소스 A".into(),
-            browse_rows: rows.iter().map(|s| (*s).to_owned()).collect(),
-            browse_search: search,
-            browse_more: more,
-            browse_status: if mood == "error" { "연결 실패" } else { "" }.into(),
-            browse_mood: mood,
-            ..View::default()
-        }
-    }
-
-    fn base_view(browse_plugin: bool, media: bool) -> View {
-        View {
-            has_browse_plugin: browse_plugin,
-            has_media: media,
-            controls_visible: true,
-            ..View::default()
-        }
-    }
-
-    #[test]
-    fn menu_focus_navigates_wraps_with_tab_and_restores_on_close() {
-        let mut view = base_view(false, true);
-        let (mut session, mut doc) = Session::mount(&view).unwrap();
-        focus_id(&mut doc, "more");
-        let mut tracker = FocusTracker::default();
-        view.menu_open = true;
-        doc.update_module_props(meari_props(&view)).unwrap();
-        sync_focus(&mut doc, &view, &mut tracker);
-        assert!(
-            focused_id(&doc).as_deref() == Some("menuOpen")
-                && tracker.prior.as_deref() == Some("more")
-        );
-        for (mv, exp) in [
-            (MenuMove::Next, "menuEpisodes"),
-            (MenuMove::Last, "menuFullscreen"),
-            (MenuMove::Next, "menuOpen"),
-            (MenuMove::Prev, "menuFullscreen"),
-            (MenuMove::First, "menuOpen"),
-        ] {
-            assert!(step_menu_focus(&mut doc, "menu", mv));
-            assert_eq!(focused_id(&doc).as_deref(), Some(exp));
-        }
-        let id = focused_menu_item_id(&doc, "menu").unwrap();
-        activate(&mut doc, &id).unwrap();
-        assert_eq!(session.commands(&doc).unwrap(), vec![Command::Open]);
-        let restore = tracker.prior.take().unwrap();
-        assert!(focus_id(&mut doc, &restore) && focused_id(&doc).as_deref() == Some("more"));
-    }
-
-    #[test]
-    fn context_menu_navigation_skips_hidden_and_disabled_items() {
-        let mut v = base_view(false, false);
-        v.context_menu = Some((40.0, 40.0));
-        let mut doc = Harness::new(v).1;
-        assert_eq!(focused_id(&doc).as_deref(), Some("ctxOpen"));
-        assert!(step_menu_focus(&mut doc, "contextMenu", MenuMove::Next));
-        assert_eq!(focused_id(&doc).as_deref(), Some("ctxAutoNext"));
-        assert!(step_menu_focus(&mut doc, "contextMenu", MenuMove::Last));
-        assert_eq!(focused_id(&doc).as_deref(), Some("ctxFullscreen"));
-    }
-
-    #[test]
-    fn browse_error_focuses_recovery_action_and_keeps_accesskit_valid() {
-        let mut h = Harness::new(browse_view(true, false, "error", &[]));
-        assert_eq!(focused_id(&h.1).as_deref(), Some("browseRetry"));
-        h.valid();
-    }
-
-    #[test]
-    fn browse_error_transition_while_browsing_moves_focus_off_collapsed_query() {
-        let mut h = Harness::new(browse_view(true, false, "", &["Work 0"]));
-        assert_eq!(focused_id(&h.1).as_deref(), Some("browseQuery"));
-        h.sync(|v| {
-            v.browse_rows.clear();
-            v.browse_status = "연결 실패".into();
-            v.browse_mood = "error";
-        });
-        assert_eq!(focused_id(&h.1).as_deref(), Some("browseRetry"));
-        h.valid();
-    }
-
-    #[test]
-    fn closing_menu_without_escape_clears_stale_prior_and_hidden_focus() {
-        let mut h = Harness::new(base_view(true, false));
-        focus_id(&mut h.1, "more");
-        h.sync(|v| v.menu_open = true);
-        assert!(
-            focused_id(&h.1).as_deref() == Some("menuOpen") && h.2.prior.as_deref() == Some("more")
-        );
-        h.sync(|v| v.menu_open = false);
-        assert_eq!(h.2.prior, None);
-        h.valid();
-    }
-
-    #[test]
-    fn browse_more_hidden_on_final_page_moves_focus_and_keeps_accesskit_valid() {
-        let mut h = Harness::new(browse_view(true, true, "", &["Work 0"]));
-        h.hide("browseMore", |v| {
-            v.browse_rows.push("Work 1".into());
-            v.browse_more = false;
-        });
-    }
-
-    #[test]
-    fn browse_layout_hidden_on_return_to_sources_moves_focus_and_keeps_accesskit_valid() {
-        let mut h = Harness::new(browse_view(true, false, "", &["Work 0"]));
-        h.hide("browseLayout", |v| {
-            v.browse_search = false;
-            v.browse_heading = "작품 탐색".into();
-            v.browse_rows = vec!["샘플 소스 A".into()];
-        });
-    }
-
-    #[test]
-    fn start_open_hidden_when_media_opens_clears_focus_and_keeps_accesskit_valid() {
-        let mut h = Harness::new(base_view(true, false));
-        h.hide("open", |v| {
-            v.has_media = true;
-            v.playing = true;
-            v.title = "Episode 1".into();
-        });
-    }
-
-    #[test]
-    fn panel_hidden_by_close_or_fullscreen_clears_focus_and_keeps_accesskit_valid() {
-        let ep = crate::source::PlaylistItem {
-            number: "01".into(),
-            title: "Ep 1".into(),
-        };
-        let mut v = base_view(false, true);
-        v.panel_open = true;
-        v.current = Some(0);
-        v.playlist.push(ep);
-        let mut h = Harness::new(v);
-        h.hide("panelClose", |v| v.panel_open = false);
-        h.sync(|v| v.panel_open = true);
-        h.hide("ep0", |v| v.fullscreen = true);
-    }
-
-    #[test]
-    fn hidden_transport_skip_offer_and_chrome_clear_focus_and_keep_accesskit_valid() {
-        let mut v = base_view(false, true);
-        v.skip_offer = true;
-        let mut h = Harness::new(v);
-        h.hide("playPause", |v| v.controls_visible = false);
-        h.sync(|v| v.controls_visible = true);
-        h.hide("fullscreen", |v| v.controls_visible = false);
-        h.sync(|v| v.controls_visible = true);
-        h.hide("skipSegment", |v| v.skip_offer = false);
-        h.hide("close", |v| v.fullscreen = true);
     }
 }

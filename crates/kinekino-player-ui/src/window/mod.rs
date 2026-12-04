@@ -37,7 +37,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::ModifiersState;
 use winit::window::WindowId;
@@ -454,20 +454,18 @@ impl<E: Engine> ApplicationHandler for App<E> {
                 shared.dirty = true;
             }
         }
-        let mut typing = false;
         match &event {
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
-            WindowEvent::KeyboardInput { event: key, .. } if key.state == ElementState::Pressed => {
-                typing = self.shared.borrow_mut().key(self.modifiers, key);
+            WindowEvent::KeyboardInput { event: key, .. }
+                if self
+                    .shared
+                    .borrow_mut()
+                    .suppress_key(self.modifiers, key.into()) =>
+            {
+                self.tick(event_loop);
+                return;
             }
             _ => {}
-        }
-        if !typing
-            && let WindowEvent::KeyboardInput { event: key, .. } = &event
-            && typing::player_only(key)
-        {
-            self.tick(event_loop);
-            return;
         }
         self.driver.window_event(event_loop, id, event);
         self.tick(event_loop);

@@ -65,7 +65,7 @@
 .kk-player-root .kk-menu-item:disabled .kk-menu-key { color: var(--aw-text-disabled); }
 /* Right-click menu: at the pointer (inline left/top/max-height from the view), over everything. */
 .kk-player-root { position: relative; }
-.kk-player-root .kk-context-menu { right: auto; bottom: auto; z-index: 5; width: var(--aw-context-width); min-width: 0; max-height: calc(100dvh - var(--aw-titlebar) - var(--aw-transport-height) - var(--aw-space-6)); overflow-x: hidden; overflow-y: auto; gap: 0; padding: var(--aw-space-1) 0 var(--aw-space-2); box-sizing: border-box; }
+.kk-player-root .kk-context-menu { right: auto; bottom: auto; z-index: 5; width: var(--aw-context-width); min-width: 0; max-height: calc(100dvh - var(--aw-titlebar) - var(--aw-transport-height) - var(--aw-control) - var(--aw-border-thin) - var(--aw-space-3)); overflow-x: hidden; overflow-y: auto; gap: 0; padding: var(--aw-space-1) 0 var(--aw-space-2); box-sizing: border-box; }
 .kk-player-root .kk-context-menu .kk-menu-item { height: var(--aw-context-item-height); min-height: var(--aw-context-item-height); padding: 0 var(--aw-space-2); font-size: var(--aw-font-small); }
 .kk-player-root .kk-context-menu .kk-menu-item .aw-icon { width: var(--aw-context-icon); height: var(--aw-context-icon); }
 .kk-player-root .kk-menu-heading { margin: 0; padding: var(--aw-space-1) var(--aw-space-2) 0; color: var(--aw-text-muted); font-family: var(--aw-font-family); font-size: var(--aw-font-small); line-height: 1.2; user-select: none; }
