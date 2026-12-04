@@ -79,9 +79,8 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
     if let Some(path) = prefs_file.filter(|_| !options.smoke) {
         controller = controller.with_prefs(Box::new(FilePlayerPrefsStore::at(path)));
     }
-    if let Some(m) = &media {
-        controller.open(m);
-    }
+    options.expect_media = media.is_some();
+    options.initial_media = media;
     match kinekino_player_ui::run(controller, options) {
         Ok(r) => (
             0,

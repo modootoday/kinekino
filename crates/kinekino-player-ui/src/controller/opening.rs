@@ -3,6 +3,7 @@
 //! state meanwhile. A newer choice replaces the open and Esc cancels it, so a late result
 //! of an abandoned open is never shown.
 use super::{Controller, Engine, Located};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Shown while an item opens: on the start screen, over a playing video, or in the browse
@@ -20,7 +21,21 @@ pub(super) struct Opening {
 impl<E: Engine> Controller<E> {
     /// An engine open is in flight (the window checks it every tick).
     pub fn is_opening(&self) -> bool {
-        self.opening.is_some()
+        self.opening.is_some() || self.staged.is_some()
+    }
+
+    /// Stages `media` (populating the playlist before mounting) without starting decode yet.
+    pub fn stage_open(&mut self, media: &Path) {
+        let index = self.prepare_queue(media);
+        self.staged = Some(index);
+        self.show_opening();
+    }
+
+    /// Starts the staged initial open once the window surface and renderer are ready.
+    pub fn begin_staged(&mut self) {
+        if let Some(index) = self.staged.take() {
+            self.play(index);
+        }
     }
 
     /// A new mount drops old messages but keeps the line of an item still opening
@@ -129,6 +144,7 @@ impl<E: Engine> Controller<E> {
             return false;
         }
         self.pending = None;
+        self.staged = None;
         if self.opening.take().is_some() {
             let r = self.engine.command(&["stop"]);
             self.report(r);

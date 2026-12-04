@@ -2,7 +2,7 @@
 //! opens it at the pointer; a left press outside an open one closes it and goes no further.
 use super::App;
 use crate::controller::Engine;
-use crate::menu::context_anchor;
+use crate::menu::context_layout;
 use crate::session::Command;
 use meari_native::infrastructure::document::InteractiveDocument;
 use winit::event::{ElementState, MouseButton, WindowEvent};
@@ -10,7 +10,7 @@ use winit::event::{ElementState, MouseButton, WindowEvent};
 const MENU_ID: &str = "contextMenu";
 
 /// The document's CSS scale and its viewport size in CSS px.
-fn css_viewport(doc: &InteractiveDocument) -> (f64, (f64, f64)) {
+pub(super) fn css_viewport(doc: &InteractiveDocument) -> (f64, (f64, f64)) {
     let viewport = doc.renderer.document.viewport();
     let scale = viewport.scale_f64().max(f64::MIN_POSITIVE);
     let (w, h) = viewport.window_size;
@@ -62,8 +62,15 @@ impl<E: Engine> App<E> {
         let Ok((scale, viewport)) = shared.handle.try_with(css_viewport) else {
             return false;
         };
-        let (ax, ay) = context_anchor((x / scale, y / scale), viewport);
-        shared.run(Command::ContextMenu(ax, ay));
+        let view = &shared.controller.view;
+        let placed = context_layout(
+            (x / scale, y / scale),
+            viewport,
+            view.fullscreen,
+            view.controls_visible,
+        );
+        shared.controller.view.context_menu_max_height = Some(placed.max_height);
+        shared.run(Command::ContextMenu(placed.left, placed.top));
         true
     }
 

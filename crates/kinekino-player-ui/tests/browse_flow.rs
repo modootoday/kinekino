@@ -419,3 +419,28 @@ fn auto_next_resolves_the_following_playable_once() {
     c.finish();
     assert_eq!(c.engine.loaded.len(), 2, "no retry loop at the end");
 }
+
+#[test]
+fn browse_retry_reloads_failed_listing_or_sources() {
+    struct Flaky(std::sync::atomic::AtomicBool);
+    impl Catalog for Flaky {
+        fn sources(&self) -> Vec<SourceItem> {
+            Fake.sources()
+        }
+        fn browse(&self, at: &SourceRef, page: u32) -> Result<SourcePage, SourceError> {
+            if self.0.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                Err(SourceError::Unavailable("timeout".into()))
+            } else {
+                Fake.browse(at, page)
+            }
+        }
+    }
+    let mut c = Controller::new(FakeEngine::default())
+        .with_catalog(Box::new(Flaky(std::sync::atomic::AtomicBool::new(true))));
+    go(&mut c, Command::Browse);
+    go(&mut c, Command::BrowseItem(0));
+    assert_eq!(c.view.browse_mood, "error");
+    go(&mut c, Command::BrowseRetry);
+    assert_eq!(c.view.browse_mood, "");
+    assert_eq!(c.view.browse_rows.len(), PAGE);
+}

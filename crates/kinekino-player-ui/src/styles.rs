@@ -30,7 +30,7 @@ macro_rules! asset {
     };
 }
 /// Every icon the stylesheets name must be declared, used here or not.
-const ICONS: [(&str, &[u8]); 23] = [
+const ICONS: [(&str, &[u8]); 32] = [
     asset!("assets/design/icons/brand.svg"),
     asset!("assets/design/window/minimize.svg"),
     asset!("assets/design/window/maximize.svg"),
@@ -54,6 +54,15 @@ const ICONS: [(&str, &[u8]); 23] = [
     asset!("assets/design/icons/mascot-idle.png"),
     asset!("assets/design/icons/mascot-loading.png"),
     asset!("assets/design/icons/mascot-error.png"),
+    asset!("assets/design/icons/minus.svg"),
+    asset!("assets/design/icons/plus.svg"),
+    asset!("assets/design/icons/back.svg"),
+    asset!("assets/design/icons/forward.svg"),
+    asset!("assets/design/icons/refresh.svg"),
+    asset!("assets/design/icons/clip.svg"),
+    asset!("assets/design/icons/segments.svg"),
+    asset!("assets/design/icons/eraser.svg"),
+    asset!("assets/design/icons/track-audio.svg"),
 ];
 
 pub fn prepare() -> Result<Styles, String> {

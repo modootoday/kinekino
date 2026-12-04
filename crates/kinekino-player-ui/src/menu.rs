@@ -4,22 +4,57 @@ use crate::session::Command;
 use crate::source::View;
 
 /// Box reserved for the right-click menu in CSS px, used to keep it inside the window.
-/// A test checks the laid-out menu fits; grow it when items are added.
-pub const CONTEXT_MENU_SIZE: (f64, f64) = (280.0, 720.0);
+pub const CONTEXT_MENU_SIZE: (f64, f64) = (280.0, 680.0);
 
-/// Top-left corner for a right-click menu pressed at `press` in a `viewport` (both CSS px):
-/// at the pointer, opening left/up when it would overflow, pinned at 0 when it cannot fit.
-pub fn context_anchor(press: (f64, f64), viewport: (f64, f64)) -> (f64, f64) {
-    let (w, h) = CONTEXT_MENU_SIZE;
-    let axis = |at: f64, size: f64, room: f64| {
-        let at = at.clamp(0.0, room.max(0.0));
-        if at + size <= room {
-            at
-        } else {
-            (at - size).max(0.0)
-        }
+/// Viewport-clamped placement and max height for the right-click context menu.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContextPlacement {
+    pub left: f64,
+    pub top: f64,
+    pub max_height: f64,
+}
+
+/// Computes viewport-clamped placement and max-height for a right-click menu pressed at `press`,
+/// clearing the 32px titlebar (`top >= 36`) when windowed and 76px transport when controls show.
+pub fn context_layout(
+    press: (f64, f64),
+    viewport: (f64, f64),
+    fullscreen: bool,
+    controls_visible: bool,
+) -> ContextPlacement {
+    let (w, max_h) = CONTEXT_MENU_SIZE;
+    let margin = 8.0;
+    let top_safe = if fullscreen { 8.0 } else { 36.0 };
+    let bottom_safe = if controls_visible { 76.0 } else { 8.0 };
+    let avail_h = (viewport.1 - top_safe - bottom_safe).max(160.0);
+    let max_height = avail_h.min(max_h);
+    let est_h = max_height.min(max_h);
+    let max_left = (viewport.0 - w - margin).max(margin);
+    let raw_left = if press.0 + w > viewport.0 - margin {
+        press.0 - w
+    } else {
+        press.0
     };
-    (axis(press.0, w, viewport.0), axis(press.1, h, viewport.1))
+    let left = raw_left.clamp(margin, max_left);
+    let top = if press.1 + est_h <= viewport.1 - bottom_safe {
+        press.1.max(top_safe)
+    } else if press.1 - est_h >= top_safe {
+        press.1 - est_h
+    } else {
+        top_safe
+    };
+    ContextPlacement {
+        left,
+        top,
+        max_height,
+    }
+}
+
+/// Top-left corner for a right-click menu pressed at `press` in a `viewport` (both CSS px),
+/// clamped inside safe windowed margins.
+pub fn context_anchor(press: (f64, f64), viewport: (f64, f64)) -> (f64, f64) {
+    let p = context_layout(press, viewport, false, true);
+    (p.left, p.top)
 }
 
 /// Applies the menu rules for `command`; `true` when the command was only about menus
@@ -54,4 +89,5 @@ pub(crate) fn route(view: &mut View, command: &Command) -> bool {
 fn close(view: &mut View) {
     view.menu_open = false;
     view.context_menu = None;
+    view.context_menu_max_height = None;
 }

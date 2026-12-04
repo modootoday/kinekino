@@ -3,8 +3,8 @@
 use super::folder;
 use super::support::FakeEngine;
 use kinekino_player_ui::{
-    Command, Controller, SEEK_STEP_1, SEEK_STEP_2, SEEK_STEP_3, SEEK_STEP_4, View, meari_props,
-    shortcut,
+    Command, Controller, SEEK_STEP_1, SEEK_STEP_2, SEEK_STEP_3, SEEK_STEP_4, Session, View,
+    meari_props, shortcut,
 };
 use winit::keyboard::{KeyCode as K, ModifiersState as M, PhysicalKey::Code};
 
@@ -234,12 +234,12 @@ fn osd_toast_css_uses_shared_panel_tokens() {
         .find(|l| l.contains(".kk-toast-text"))
         .expect(".kk-toast-text rule");
     assert!(
-        toast_text_rule.contains("background: var(--aw-surface-panel)"),
-        "toast fill must use --aw-surface-panel: {toast_text_rule}"
+        toast_text_rule.contains("background: var(--aw-surface-elevated)"),
+        "toast fill must use --aw-surface-elevated: {toast_text_rule}"
     );
     assert!(
-        toast_text_rule.contains("var(--aw-border)"),
-        "toast border must use --aw-border: {toast_text_rule}"
+        toast_text_rule.contains("var(--aw-text-disabled)"),
+        "toast border must use --aw-text-disabled (>= 3.0:1 on elevated): {toast_text_rule}"
     );
     assert!(
         toast_text_rule.contains("border-radius: var(--aw-radius-control)"),
@@ -282,5 +282,63 @@ fn osd_toast_css_uses_shared_panel_tokens() {
     assert!(
         format!("{:?}", props["noSubtitle"]).contains("true"),
         "subtitle yields while toast is up"
+    );
+}
+
+#[test]
+fn toast_and_two_line_subtitle_zones_do_not_overlap() {
+    use meari_native::application::Renderer;
+    let abs_y = |doc: &meari_native::infrastructure::document::InteractiveDocument, sel: &str| {
+        let base = &*doc.renderer.document;
+        let id = base.query_selector(sel).unwrap().unwrap();
+        let node = base.get_node(id).unwrap();
+        let l = *node.final_layout();
+        let mut y = l.location.y;
+        let mut p = node.layout_parent.get();
+        while let Some(pid) = p {
+            let pn = base.get_node(pid).unwrap();
+            y += pn.final_layout().location.y;
+            p = pn.layout_parent.get();
+        }
+        (y, y + l.size.height)
+    };
+    let sub_view = View {
+        has_media: true,
+        controls_visible: true,
+        subtitle: "첫째 줄 자막 텍스트입니다.\n둘째 줄 자막 텍스트입니다.".into(),
+        ..View::default()
+    };
+    let (_, mut doc) = Session::mount(&sub_view).unwrap();
+    let viewport = doc.viewport.clone();
+    doc.update_module_props(meari_props(&sub_view)).unwrap();
+    doc.renderer.rasterize(&viewport).unwrap();
+    let (sub_top, _sub_bottom) = abs_y(&doc, "#subtitle");
+
+    let toast_view = View {
+        has_media: true,
+        controls_visible: true,
+        notice: "재생 속도 1.2x".into(),
+        ..View::default()
+    };
+    doc.update_module_props(meari_props(&toast_view)).unwrap();
+    doc.renderer.rasterize(&viewport).unwrap();
+    let (_toast_top, toast_bottom) = abs_y(&doc, "#notice");
+    assert!(
+        toast_bottom <= sub_top - 4.0,
+        "toast bottom {toast_bottom} collides with 2-line subtitle top {sub_top}"
+    );
+}
+
+#[test]
+fn skip_offer_uses_transport_height_token_without_hardcoded_48px() {
+    let css = include_str!("../../src/player.css");
+    assert!(
+        !css.contains("48px"),
+        "player.css must not hardcode 48px for skipOffer"
+    );
+    assert!(
+        css.contains(".kk-controls-up .kk-skip-offer")
+            && css.contains("var(--aw-transport-height)"),
+        "skipOffer must lift using --aw-transport-height"
     );
 }

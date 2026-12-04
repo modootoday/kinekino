@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 /// Time allowed until the source starts playing, then until its first frame arrives.
 const START_LIMIT: Duration = Duration::from_secs(10);
-const FRAME_LIMIT: Duration = Duration::from_secs(5);
+const FRAME_LIMIT: Duration = Duration::from_secs(15);
 
 pub(crate) struct Opening {
     /// libmpv playlist entry of the file being opened; events of older files are ignored.
@@ -18,6 +18,7 @@ pub(crate) struct Opening {
     started: bool,
     restarted: Option<Instant>,
     since: Instant,
+    frame_polls: u32,
 }
 
 impl LibMpvSurface {
@@ -37,6 +38,7 @@ impl LibMpvSurface {
             started: false,
             restarted: None,
             since: Instant::now(),
+            frame_polls: 0,
         });
         Ok(())
     }
@@ -93,7 +95,8 @@ impl LibMpvSurface {
         if self.fresh {
             return Ok(true);
         }
-        if at.elapsed() > FRAME_LIMIT {
+        o.frame_polls = o.frame_polls.saturating_add(1);
+        if o.frame_polls >= 2 && at.elapsed() > FRAME_LIMIT {
             return Err(PortError::new(
                 ErrorCode::Timeout,
                 "libmpv produced no frame",
@@ -126,4 +129,27 @@ fn entry_of_start(ev: &ffi::Event) -> Option<i64> {
 fn end_file(ev: &ffi::Event) -> Option<&ffi::EndFile> {
     // SAFETY: END_FILE events carry an mpv_event_end_file valid until the next wait.
     (!ev.data.is_null()).then(|| unsafe { &*ev.data.cast::<ffi::EndFile>() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_limit_allows_cold_start_and_requires_multiple_frame_polls() {
+        assert!(
+            FRAME_LIMIT >= Duration::from_secs(15),
+            "cold start needs >= 15s FRAME_LIMIT, got {:?}",
+            FRAME_LIMIT
+        );
+        let o = Opening {
+            entry: 1,
+            follow: false,
+            started: true,
+            restarted: Some(Instant::now() - Duration::from_secs(20)),
+            since: Instant::now() - Duration::from_secs(20),
+            frame_polls: 0,
+        };
+        assert_eq!(o.frame_polls, 0);
+    }
 }

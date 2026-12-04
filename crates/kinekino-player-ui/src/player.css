@@ -10,9 +10,20 @@
 .aw-icon-more { --aw-icon-source: url("../../../assets/design/icons/more-vertical.svg"); }
 .aw-icon-cards { --aw-icon-source: url("../../../assets/design/icons/cards.svg"); }
 .aw-icon-subtitles { --aw-icon-source: url("../../../assets/design/icons/subtitles.svg"); }
+.aw-icon-minus { --aw-icon-source: url("../../../assets/design/icons/minus.svg"); }
+.aw-icon-plus { --aw-icon-source: url("../../../assets/design/icons/plus.svg"); }
+.aw-icon-back { --aw-icon-source: url("../../../assets/design/icons/back.svg"); }
+.aw-icon-forward { --aw-icon-source: url("../../../assets/design/icons/forward.svg"); }
+.aw-icon-refresh { --aw-icon-source: url("../../../assets/design/icons/refresh.svg"); }
+.aw-icon-clip { --aw-icon-source: url("../../../assets/design/icons/clip.svg"); }
+.aw-icon-segments { --aw-icon-source: url("../../../assets/design/icons/segments.svg"); }
+.aw-icon-eraser { --aw-icon-source: url("../../../assets/design/icons/eraser.svg"); }
+.aw-icon-track-audio { --aw-icon-source: url("../../../assets/design/icons/track-audio.svg"); }
 .kk-player-root .aw-time-label { font-variant-numeric: tabular-nums; }
+.kk-player-root .kk-time-cur { color: var(--aw-text); }
+.kk-player-root .kk-time-dur { color: var(--aw-text-secondary); }
 .kk-player-root .kk-subtitle { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: var(--aw-space-1); margin: 0 var(--aw-space-4) var(--aw-space-4); color: var(--aw-text); font-family: var(--aw-font-family); font-size: var(--aw-font-heading); line-height: var(--aw-leading-body); text-align: center; pointer-events: none; }
-.kk-player-root .kk-subtitle-line { padding: 0 var(--aw-space-2); border-radius: var(--aw-radius-small); background: var(--aw-surface-chrome); }
+.kk-player-root .kk-subtitle-line { padding: var(--aw-space-1) var(--aw-space-3); border-radius: var(--aw-radius-small); background: var(--aw-surface-overlay); }
 .kk-player-root .kk-subtitle[hidden] { display: none; }
 .kk-player-root .kk-subtitle-line[hidden] { display: none; }
 /* Caption flex (brand/name/captions fixed; context grows) lives in shared components.css
@@ -26,49 +37,60 @@
 .kk-player-root .aw-episode-row { display: flex; }
 .kk-player-root .aw-episode-row-title { flex: 1 1 0; min-width: 0; text-align: left; }
 .kk-player-root .aw-episode-current-marker { flex: 0 0 auto; }
-/* OSD toast (#notice): same panel tokens as .kk-menu (surface/border/radius/body font).
-   Do not copy mockup translucent-pill hex; visual-review prefers shared tokens. */
-.kk-player-root .kk-toast { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; justify-content: center; margin: 0 var(--aw-space-4) var(--aw-space-4); pointer-events: none; }
-.kk-player-root .kk-toast-text { padding: var(--aw-space-2) var(--aw-space-3); border: var(--aw-border-thin) solid var(--aw-border); border-radius: var(--aw-radius-control); background: var(--aw-surface-panel); color: var(--aw-text); font-family: var(--aw-font-family); font-size: var(--aw-font-body); line-height: var(--aw-leading-body); text-align: center; }
+/* OSD toast (#notice): elevated popup tokens above the 2-line subtitle zone. */
+.kk-player-root .kk-toast { position: absolute; left: 0; right: 0; bottom: var(--aw-toast-offset); z-index: 2; display: flex; justify-content: center; margin: 0 var(--aw-space-4) var(--aw-space-4); pointer-events: none; }
+.kk-player-root .kk-toast-text { padding: var(--aw-space-2) var(--aw-space-3); border: var(--aw-border-thin) solid var(--aw-text-disabled); border-radius: var(--aw-radius-control); background: var(--aw-surface-elevated); box-shadow: var(--aw-shadow-popup); color: var(--aw-text); font-family: var(--aw-font-family); font-size: var(--aw-font-body); font-weight: var(--aw-font-semibold); font-variant-numeric: tabular-nums; line-height: var(--aw-leading-body); text-align: center; }
 .kk-player-root .kk-toast[hidden] { display: none; }
 /* M1-V2: with transport shown, lift text cue + OSD toast above the stage bottom so they
    clear the seek chrome (sibling row). Uses --aw-transport-height (skip-offer family).
-   When controls auto-hide, `.kk-controls-up` drops and bottom:0 returns the cue to the edge. */
-.kk-player-root.kk-controls-up .kk-subtitle,
-.kk-player-root.kk-controls-up .kk-toast { bottom: var(--aw-transport-height); }
+   When controls auto-hide, `.kk-controls-up` drops and bottom returns cues to the edge. */
+.kk-player-root.kk-controls-up .kk-subtitle { bottom: var(--aw-transport-height); }
+.kk-player-root.kk-controls-up .kk-toast { bottom: calc(var(--aw-transport-height) + var(--aw-toast-offset)); }
 
-/* Skip offer: over the video, above the transport, right of centre (near the toast). */
-.kk-player-root .kk-skip-offer { position: absolute; right: var(--aw-space-4); bottom: calc(var(--aw-space-4) + 48px); z-index: 3; display: flex; gap: var(--aw-space-2); align-items: center; pointer-events: auto; }
+/* Skip offer: over the video, above the transport, right of centre. */
+.kk-player-root .kk-skip-offer { position: absolute; right: var(--aw-space-4); bottom: var(--aw-space-4); z-index: 3; display: flex; gap: var(--aw-space-2); align-items: center; pointer-events: auto; }
+.kk-player-root.kk-controls-up .kk-skip-offer { bottom: calc(var(--aw-transport-height) + var(--aw-space-4)); }
 .kk-player-root .kk-skip-offer[hidden] { display: none; }
 .kk-player-root .kk-skip-offer .aw-button { white-space: nowrap; }
-/* ⋮ (더 보기) menu: a popup anchored above the button, over the video. */
+/* ⋮ (더 보기) menu: a popup anchored above the seekbar and ⋮ button, over the video. */
 .kk-player-root .kk-more { position: relative; display: flex; }
-.kk-player-root .kk-menu { position: absolute; right: 0; bottom: calc(100% + var(--aw-space-2)); z-index: 3; display: flex; flex-direction: column; gap: var(--aw-space-1); min-width: 220px; padding: var(--aw-space-1); border: var(--aw-border-thin) solid var(--aw-border); border-radius: var(--aw-radius-control); background: var(--aw-surface-panel); }
+.kk-player-root .kk-menu { position: absolute; right: 0; bottom: calc(100% + var(--aw-transport-height)); z-index: 3; display: flex; flex-direction: column; gap: var(--aw-space-1); min-width: var(--aw-menu-min-width); padding: var(--aw-space-1); border: var(--aw-border-thin) solid var(--aw-text-disabled); border-radius: var(--aw-radius-control); background: var(--aw-surface-elevated); box-shadow: var(--aw-shadow-popup); }
 .kk-player-root .kk-menu[hidden] { display: none; }
-.kk-player-root .kk-menu-item { display: flex; justify-content: flex-start; border-color: transparent; background: transparent; gap: var(--aw-space-2); white-space: nowrap; }
-.kk-player-root .kk-menu-key { margin-left: auto; padding-left: var(--aw-space-3); color: var(--aw-text-secondary); font-size: var(--aw-font-small); }
-/* Right-click menu: at the pointer (inline left/top from the view), over everything.
-   Shares .kk-menu tokens with ⋮; density overrides keep the long flat list inside ADR size. */
+.kk-player-root .kk-menu .kk-menu-item { min-height: var(--aw-control); padding: 0 var(--aw-space-3); }
+.kk-player-root .kk-menu-item { display: flex; justify-content: flex-start; border-color: transparent; background: transparent; gap: var(--aw-space-2); white-space: nowrap; cursor: pointer; }
+.kk-player-root .kk-menu-item:not(:disabled):hover { background: var(--aw-surface-hover); }
+.kk-player-root .kk-menu-item:disabled { color: var(--aw-text-disabled); opacity: 0.45; cursor: default; }
+.kk-player-root .kk-menu-item-active { border-left: var(--aw-border-focus) solid var(--aw-accent); color: var(--aw-accent); }
+.kk-player-root .kk-menu-key { margin-left: auto; padding-left: var(--aw-space-3); color: var(--aw-text-secondary); font-size: var(--aw-font-small); font-variant-numeric: tabular-nums; }
+.kk-player-root .kk-menu-item:disabled .kk-menu-key { color: var(--aw-text-disabled); }
+/* Right-click menu: at the pointer (inline left/top/max-height from the view), over everything. */
 .kk-player-root { position: relative; }
-.kk-player-root .kk-context-menu { right: auto; bottom: auto; z-index: 5; width: 280px; min-width: 0; max-height: 720px; overflow-x: hidden; overflow-y: auto; gap: 0; box-sizing: border-box; }
-.kk-player-root .kk-context-menu .kk-menu-item { height: 26px; min-height: 26px; padding: 0 var(--aw-space-2); font-size: var(--aw-font-small); }
-.kk-player-root .kk-context-menu .kk-menu-item .aw-icon { width: 14px; height: 14px; }
-.kk-player-root .kk-menu-heading { margin: 0; padding: var(--aw-space-1) var(--aw-space-2) 0; color: var(--aw-text-secondary); font-family: var(--aw-font-family); font-size: var(--aw-font-small); line-height: 1.2; }
-.kk-player-root .kk-context-menu .kk-menu-heading:first-child { padding-top: 2px; }
+.kk-player-root .kk-context-menu { right: auto; bottom: auto; z-index: 5; width: var(--aw-context-width); min-width: 0; max-height: calc(100dvh - var(--aw-titlebar) - var(--aw-transport-height) - var(--aw-space-6)); overflow-x: hidden; overflow-y: auto; gap: 0; padding: var(--aw-space-1) 0 var(--aw-space-2); box-sizing: border-box; }
+.kk-player-root .kk-context-menu .kk-menu-item { height: var(--aw-context-item-height); min-height: var(--aw-context-item-height); padding: 0 var(--aw-space-2); font-size: var(--aw-font-small); }
+.kk-player-root .kk-context-menu .kk-menu-item .aw-icon { width: var(--aw-context-icon); height: var(--aw-context-icon); }
+.kk-player-root .kk-menu-heading { margin: 0; padding: var(--aw-space-1) var(--aw-space-2) 0; color: var(--aw-text-muted); font-family: var(--aw-font-family); font-size: var(--aw-font-small); line-height: 1.2; user-select: none; }
+.kk-player-root .kk-menu-heading:not(:first-child) { margin-top: var(--aw-space-1); padding-top: var(--aw-space-2); border-top: var(--aw-border-thin) solid var(--aw-border-subtle); }
+.kk-player-root .kk-context-menu .kk-menu-heading:first-child { padding-top: var(--aw-border-focus); }
 .kk-player-root .kk-context-menu .kk-menu-item[hidden] { display: none; }
-/* 작품 탐색: the episode panel's list styling, at twice the panel width, over the start area. */
-.kk-player-root .kk-browse { place-items: stretch center; }
+/* 작품 탐색: centered card over the start area with list/grid/empty/error states. */
+.kk-player-root .kk-browse { place-items: center; }
 .kk-player-root .kk-browse.kk-off { position: absolute; inset: 0; visibility: hidden; }
-.kk-player-root .kk-browse-panel { width: calc(var(--aw-episode-panel) * 2); max-width: 100%; max-height: 100%; min-height: 0; overflow: hidden; border: var(--aw-border-thin) solid var(--aw-border); border-radius: var(--aw-radius-control); background: var(--aw-surface-panel); }
-/* Empty row slots stay hidden: `[hidden]` must beat the episode row's `display: flex`. */
+.kk-player-root .kk-browse-panel { width: min(var(--aw-browse-max-width), 100%); max-width: 100%; max-height: min(600px, calc(100% - var(--aw-space-6))); min-height: 0; overflow: hidden; padding: var(--aw-space-4); gap: var(--aw-space-3); border: var(--aw-border-thin) solid var(--aw-border); border-radius: var(--aw-radius-control); background: var(--aw-surface-panel); box-shadow: var(--aw-shadow-popup); }
 .kk-player-root .kk-browse-panel [hidden] { display: none; }
-.kk-player-root .kk-browse-panel .aw-catalog-lists { flex: 1 1 auto; min-height: 0; overflow: auto; }
-.kk-player-root .kk-browse-panel [role="list"] { display: flex; flex-direction: column; gap: var(--aw-space-1); min-height: 0; overflow: auto; }
-.kk-player-root .kk-browse-panel [role="list"].kk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: calc(var(--aw-episode-panel) / 3); }
-.kk-player-root .kk-browse-panel .kk-grid .aw-episode-row { height: 100%; align-items: flex-end; white-space: normal; }
+.kk-player-root .kk-browse-panel .aw-catalog-lists { flex: 1 1 auto; min-height: 0; overflow-y: auto; border-top: var(--aw-border-thin) solid var(--aw-border-subtle); border-bottom: var(--aw-border-thin) solid var(--aw-border-subtle); padding: var(--aw-space-1); }
+.kk-player-root .kk-browse-panel .aw-catalog-lists[hidden] { display: none; }
+.kk-player-root .kk-browse-panel [role="list"] { display: flex; flex-direction: column; gap: var(--aw-space-1); min-height: 0; overflow: visible; }
+.kk-player-root .kk-browse-panel [role="list"]:not(.kk-grid) .kk-grid-thumb { display: none; }
+.kk-player-root .kk-browse-panel [role="list"].kk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 108px; gap: var(--aw-space-2); padding: 0; }
+.kk-player-root .kk-browse-panel .kk-grid .aw-episode-row { height: 100%; flex-direction: column; justify-content: space-between; align-items: stretch; padding: var(--aw-space-3); background: var(--aw-surface-field); border: var(--aw-border-thin) solid var(--aw-border-control); border-radius: var(--aw-radius-control); overflow: hidden; white-space: normal; }
+.kk-player-root .kk-browse-panel .kk-grid .aw-episode-row:not(:disabled):hover { background: var(--aw-surface-hover); border-color: var(--aw-accent); }
+.kk-player-root .kk-browse-panel .kk-grid .kk-grid-thumb { display: flex; align-items: center; justify-content: center; height: 42px; border-radius: var(--aw-radius-small); background: var(--aw-surface-chrome); color: var(--aw-text-muted); }
+.kk-player-root .kk-browse-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--aw-space-2); padding-top: var(--aw-space-2); }
+.kk-player-root .kk-browse-actions[hidden] { display: none; }
+.kk-player-root .kk-browse-panel #browseMore { flex: 0 0 auto; align-self: center; min-width: var(--aw-start-action); }
 .kk-player-root .kk-browse-search { display: flex; gap: var(--aw-space-2); align-items: center; }
-.kk-player-root .kk-browse-search .aw-text-input { flex: 1 1 auto; min-width: 0; }
-.kk-player-root .kk-browse-search .aw-button { flex: none; white-space: nowrap; }
+.kk-player-root .kk-browse-search .aw-text-input { flex: 1 1 auto; min-width: 0; height: var(--aw-primary); min-height: var(--aw-primary); padding: 0 var(--aw-space-3); border: var(--aw-border-thin) solid var(--aw-border-control); border-radius: var(--aw-radius-control); background: var(--aw-surface-field); }
+.kk-player-root .kk-browse-search .aw-button { flex: none; height: var(--aw-primary); padding: 0 var(--aw-space-4); white-space: nowrap; }
 .kk-player-root .kk-heading-actions { display: flex; gap: var(--aw-space-1); }
 .kk-player-root .kk-browse-search.kk-collapsed { visibility: hidden; height: 0; min-height: 0; overflow: hidden; }
 /* Logo: the mascot at rest, eyeless (logo/kinekino-mark.svg via tools/brand-icons/derive.py).
@@ -78,10 +100,13 @@
 /* Situational mascot: the logo revealed and moved per app state (mascot-preset-reference). */
 .aw-connection-status.kk-mood-idle,
 .aw-connection-status.kk-mood-loading,
-.aw-connection-status.kk-mood-error { padding-top: 76px; background: top center / 64px 64px no-repeat; }
+.aw-connection-status.kk-mood-error { padding-top: var(--aw-mascot-offset); background: top center / 64px 64px no-repeat; }
 .aw-connection-status.kk-mood-idle { background-image: url("../../../assets/design/icons/mascot-idle.png"); }
 .aw-connection-status.kk-mood-loading { background-image: url("../../../assets/design/icons/mascot-loading.png"); }
 .aw-connection-status.kk-mood-error { background-image: url("../../../assets/design/icons/mascot-error.png"); }
+.kk-player-root .kk-browse-panel .aw-connection-status.kk-mood-idle,
+.kk-player-root .kk-browse-panel .aw-connection-status.kk-mood-error { align-self: center; max-width: 420px; padding: calc(var(--aw-mascot-offset) + var(--aw-space-2)) var(--aw-space-4) var(--aw-space-3); background-position: center var(--aw-space-2); }
+.kk-player-root .kk-browse-panel .aw-connection-status.kk-mood-error { background-color: var(--aw-danger-surface); border: var(--aw-border-thin) solid var(--aw-danger-border); border-radius: var(--aw-radius-control); color: var(--aw-danger-text); }
 /* Playlist: docked inside the stage (below the title bar, above the full-width transport)
    so the window buttons never move. Episode-list pattern (ADR 20261106105936):
    header/work/rows keep measured rhythm (42/46/45); panel/border/selected colors
@@ -91,26 +116,25 @@
 .kk-player-root .kk-playlist { position: absolute; top: 0; right: 0; bottom: 0; width: var(--aw-episode-panel); z-index: 2; min-height: 0; overflow: hidden; border-left: var(--aw-border-thin) solid var(--aw-border); background: var(--aw-surface-panel); }
 .kk-player-root .kk-playlist[hidden] { display: none; }
 .kk-player-root .kk-playlist > .aw-catalog-browser { display: flex; flex-direction: column; gap: 0; height: 100%; min-height: 0; padding: 0; }
-.kk-player-root .kk-playlist .aw-episode-heading { height: 42px; padding: 0 6px 0 15px; border-bottom: var(--aw-border-thin) solid var(--aw-border); }
-.kk-player-root .kk-playlist .aw-episode-heading h2 { font-size: 15px; font-weight: var(--aw-font-semibold); color: var(--aw-text); }
-.kk-player-root .kk-playlist .aw-episode-title { height: 46px; display: flex; align-items: center; padding: 0 15px; border-bottom: var(--aw-border-thin) solid var(--aw-border); font-size: 14px; font-weight: var(--aw-font-semibold); color: var(--aw-text); }
+.kk-player-root .kk-playlist .aw-episode-heading { height: var(--aw-playlist-header); padding: 0 var(--aw-space-inline) 0 15px; border-bottom: var(--aw-border-thin) solid var(--aw-border-subtle); user-select: none; }
+.kk-player-root .kk-playlist .aw-episode-heading h2 { font-size: var(--aw-font-panel-heading); font-weight: var(--aw-font-semibold); color: var(--aw-text); }
+.kk-player-root .kk-playlist .aw-episode-title { height: var(--aw-playlist-work); display: flex; align-items: center; padding: 0 15px; border-bottom: var(--aw-border-thin) solid var(--aw-border-subtle); font-size: var(--aw-font-title); font-weight: var(--aw-font-semibold); color: var(--aw-text); user-select: none; }
 .kk-player-root .kk-playlist .aw-catalog-lists { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .kk-player-root .kk-playlist [role="radiogroup"] { display: flex; flex-direction: column; gap: 0; }
-.kk-player-root .kk-playlist .kk-pl-row { height: 45px; min-height: 45px; gap: 0; align-items: center; padding: 0; border: 0; border-left: 2px solid transparent; border-bottom: var(--aw-border-thin) solid var(--aw-border); border-radius: 0; background: transparent; color: var(--aw-text); font-size: 14px; }
+.kk-player-root .kk-playlist .kk-pl-row { height: var(--aw-playlist-row); min-height: var(--aw-playlist-row); gap: 0; align-items: center; padding: 0; border: 0; border-left: var(--aw-border-focus) solid transparent; border-bottom: var(--aw-border-thin) solid var(--aw-border-subtle); border-radius: 0; background: transparent; color: var(--aw-text); font-size: var(--aw-font-title); user-select: none; }
+.kk-player-root .kk-playlist .kk-pl-row:not(:disabled):hover { background: var(--aw-surface-hover); }
 .kk-player-root .kk-playlist .kk-pl-row[aria-current="true"] { border-left-color: var(--aw-accent); background: var(--aw-selected-surface); color: var(--aw-accent); }
-.kk-player-root .kk-pl-mark { flex: 0 0 31px; display: flex; justify-content: flex-end; padding-right: 4px; color: var(--aw-accent); }
+.kk-player-root .kk-pl-mark { flex: 0 0 var(--aw-playlist-mark); display: flex; justify-content: flex-end; padding-right: var(--aw-space-1); color: var(--aw-accent); }
 .kk-player-root .kk-pl-mark .aw-icon { width: 10px; height: 10px; }
-.kk-player-root .kk-pl-num { flex: 0 0 38px; color: var(--aw-text-secondary); font-variant-numeric: tabular-nums; }
+.kk-player-root .kk-pl-num { flex: 0 0 var(--aw-playlist-num); color: var(--aw-text-secondary); font-variant-numeric: tabular-nums; }
 .kk-player-root .kk-pl-row[aria-current="true"] .kk-pl-num { color: var(--aw-accent); }
-.kk-player-root .kk-pl-empty { margin: 0; padding: 15px; color: var(--aw-text-secondary); font-size: 14px; }
-/* Draft: the playback engine named small at the transport's right end. */
-.kk-player-root .kk-engine-label { padding: 0 var(--aw-space-2); color: var(--aw-text-secondary); font-size: var(--aw-font-small); white-space: nowrap; }
+.kk-player-root .kk-pl-empty { margin: 0; padding: calc(var(--aw-mascot-offset) + var(--aw-space-4)) var(--aw-space-4) var(--aw-space-4); color: var(--aw-text-secondary); font-size: var(--aw-font-title); text-align: center; background: url("../../../assets/design/icons/mascot-idle.png") top center / 64px 64px no-repeat; }
+/* Playback engine status pill at the transport's right end. */
+.kk-player-root .kk-engine-label { padding: var(--aw-border-focus) var(--aw-space-2); border: var(--aw-border-thin) solid var(--aw-border-subtle); border-radius: var(--aw-radius-small); background: var(--aw-surface-panel); color: var(--aw-text-secondary); font-size: var(--aw-font-small); white-space: nowrap; user-select: none; }
 /* 작품 탐색 list mode uses the playlist's flat 45px rows (grid mode keeps tiles). */
 .kk-player-root .kk-browse-panel [role="list"]:not(.kk-grid) { gap: 0; }
-.kk-player-root .kk-browse-panel [role="list"]:not(.kk-grid) .aw-episode-row { height: 45px; min-height: 45px; padding: 0 15px; border: 0; border-bottom: var(--aw-border-thin) solid var(--aw-border); border-radius: 0; background: transparent; font-size: 14px; }
-/* Draft consistency (measured at 1/1.24): field-style search box, 44px start actions. */
-.kk-player-root .kk-browse-search .aw-text-input { height: 40px; min-height: 40px; padding: 0 var(--aw-space-3); border: var(--aw-border-thin) solid #383b42; border-radius: var(--aw-radius-control); background: var(--aw-surface-field); }
-.kk-player-root .kk-browse-search .aw-button { height: 40px; padding: 0 var(--aw-space-4); }
-.kk-player-root .kk-browse-panel { padding: var(--aw-space-4); gap: var(--aw-space-3); }
-.aw-start-title { font-weight: 400; }
-.aw-start-actions .aw-button { height: 44px; padding: 0 var(--aw-space-4); }
+.kk-player-root .kk-browse-panel [role="list"]:not(.kk-grid) .aw-episode-row { height: var(--aw-playlist-row); min-height: var(--aw-playlist-row); padding: 0 15px; border: 0; border-bottom: var(--aw-border-thin) solid var(--aw-border-subtle); border-radius: 0; background: transparent; font-size: var(--aw-font-title); }
+.kk-player-root .kk-browse-panel [role="list"]:not(.kk-grid) .aw-episode-row:not(:disabled):hover { background: var(--aw-surface-hover); }
+.kk-player-root .aw-start-content { gap: var(--aw-space-3); }
+.aw-start-title { font-weight: var(--aw-font-regular); }
+.aw-start-actions .aw-button { height: var(--aw-row-settings); padding: 0 var(--aw-space-4); }

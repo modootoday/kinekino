@@ -52,6 +52,8 @@ pub struct Options {
     pub capture: Option<PathBuf>,
     pub mockup: Option<crate::session::Mockup>,
     pub renderer: RendererChoice,
+    pub initial_media: Option<PathBuf>,
+    pub expect_media: bool,
 }
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Report {
@@ -74,6 +76,7 @@ struct Shared<E: Engine> {
     capture: Option<PathBuf>,
     captured: bool,
     failure: Option<String>,
+    focus: typing::FocusTracker,
 }
 
 impl<E: Engine> Shared<E> {
@@ -126,12 +129,14 @@ impl<E: Engine> Shared<E> {
         let has_media = self.controller.view.has_media;
         let ready = std::mem::take(&mut self.ready);
         let (texture, engine) = (&mut self.texture, &mut self.controller.engine);
+        let (view, focus) = (&self.controller.view, &mut self.focus);
         let (captured, receipt) = self
             .handle
             .try_reproject(stamp, |doc| -> Result<bool, String> {
                 if let Some(props) = props {
                     doc.update_module_props(props)?;
                 }
+                typing::sync_focus(doc, view, focus);
                 if fresh {
                     typing::to_top(doc);
                 }
@@ -215,8 +220,9 @@ struct App<E: Engine> {
     renderer_status: Option<meari_win::WindowRendererStatus>,
     #[cfg(all(unix, not(target_os = "macos")))]
     x11: Option<crate::window::actions::x11::X11>,
-    #[cfg(all(unix, not(target_os = "macos")))]
     shown_title: String,
+    initial_open: bool,
+    expect_media: bool,
     /// The OS frame was turned off; the app caption row is the title bar.
     undecorated: bool,
     /// An edge drag in progress: direction, start rectangle and start pointer (screen).
@@ -299,10 +305,6 @@ impl<E: Engine> App<E> {
     fn observe_fallback(&mut self) -> Option<(bool, bool)> {
         let (x11, id) = (self.x11.as_ref()?, self.window_id?);
         let window = u32::try_from(id.into_raw()).ok()?;
-        let title = &self.shared.borrow().controller.view.title;
-        if *title != self.shown_title && x11.set_title(window, &window_title(title)).is_ok() {
-            self.shown_title = title.clone();
-        }
         x11.observe(window)
     }
     #[cfg(not(all(unix, not(target_os = "macos"))))]
@@ -372,6 +374,7 @@ impl<E: Engine> App<E> {
         #[cfg(windows)]
         self.presence.step_win32(self.window_id);
         self.observe(poll);
+        self.sync_title();
         {
             let mut shared = self.shared.borrow_mut();
             if shared.controller.idle(Instant::now()) {
@@ -385,21 +388,7 @@ impl<E: Engine> App<E> {
                 shared.dirty = true;
             }
         }
-        if let Some(started) = self.smoke {
-            let shared = self.shared.borrow();
-            let shown = self.frames > 0
-                && !shared.controller.is_opening()
-                && (!shared.controller.view.has_media || shared.texture.uploads() >= 2);
-            drop(shared);
-            if shown && self.capture.is_some() {
-                self.shared.borrow_mut().capture = self.capture.take();
-                self.capturing = true;
-            } else if shown && (!self.capturing || self.shared.borrow().captured) {
-                self.closing = true;
-            } else if started.elapsed() > SMOKE_LIMIT {
-                return Err("player smoke: no video frame within the time limit".into());
-            }
-        }
+        self.check_smoke()?;
         if self.closing {
             wake.request_close().map_err(|e| e.to_string())?;
         } else if self.shared.borrow_mut().due() {
@@ -428,6 +417,9 @@ impl<E: Engine> App<E> {
 impl<E: Engine> ApplicationHandler for App<E> {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         self.driver.can_create_surfaces(event_loop);
+        if std::mem::take(&mut self.initial_open) {
+            self.shared.borrow_mut().controller.begin_staged();
+        }
         self.tick(event_loop);
     }
     fn destroy_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -472,7 +464,7 @@ impl<E: Engine> ApplicationHandler for App<E> {
         }
         if !typing
             && let WindowEvent::KeyboardInput { event: key, .. } = &event
-            && typing::player_only(key.physical_key)
+            && typing::player_only(key)
         {
             self.tick(event_loop);
             return;
@@ -493,7 +485,13 @@ impl<E: Engine> ApplicationHandler for App<E> {
     }
 }
 
-pub fn run<E: Engine>(controller: Controller<E>, options: Options) -> Result<Report, String> {
+pub fn run<E: Engine>(mut controller: Controller<E>, options: Options) -> Result<Report, String> {
+    let mut initial_open = if let Some(path) = options.initial_media.as_deref() {
+        controller.stage_open(path);
+        true
+    } else {
+        false
+    };
     let mut controller = Some(controller);
     let mut report = Report::default();
     let mut event_loop = blitz_shell::create_default_event_loop();
@@ -527,6 +525,7 @@ pub fn run<E: Engine>(controller: Controller<E>, options: Options) -> Result<Rep
             capture: None,
             captured: false,
             failure: None,
+            focus: typing::FocusTracker::default(),
         }));
         let runtime = Rc::new(RefCell::new(NativeHostRuntime::new(
             handle,
@@ -551,8 +550,9 @@ pub fn run<E: Engine>(controller: Controller<E>, options: Options) -> Result<Rep
             renderer_status: None,
             #[cfg(all(unix, not(target_os = "macos")))]
             x11: crate::window::actions::x11::X11::connect(),
-            #[cfg(all(unix, not(target_os = "macos")))]
             shown_title: String::new(),
+            initial_open: std::mem::take(&mut initial_open),
+            expect_media: options.expect_media,
             undecorated: false,
             #[cfg(all(unix, not(target_os = "macos")))]
             resizing: None,

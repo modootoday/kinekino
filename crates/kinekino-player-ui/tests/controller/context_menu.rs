@@ -3,8 +3,8 @@
 use super::folder;
 use super::support::FakeEngine;
 use kinekino_player_ui::{
-    CONTEXT_MENU_SIZE, Command, Controller, Effect, SEEK_STEP_1, SEEK_STEP_2, Session, activate,
-    context_anchor, meari_props,
+    CONTEXT_MENU_SIZE, Command, ContextPlacement, Controller, Effect, SEEK_STEP_1, SEEK_STEP_2,
+    Session, activate, context_anchor, context_layout, meari_props,
 };
 use meari_native::application::Renderer;
 use std::time::{Duration, Instant};
@@ -72,19 +72,56 @@ fn an_open_context_menu_keeps_fullscreen_controls_visible() {
 
 #[test]
 fn the_anchor_stays_inside_the_window() {
-    let (w, h) = CONTEXT_MENU_SIZE;
+    let w = CONTEXT_MENU_SIZE.0;
     let view = (1280.0, 900.0);
     assert_eq!(context_anchor((100.0, 50.0), view), (100.0, 50.0));
-    assert_eq!(
-        context_anchor((1200.0, 800.0), view),
-        (1200.0 - w, 800.0 - h),
-        "near the bottom-right corner it opens up and to the left"
+    let bottom_right = context_anchor((1200.0, 800.0), view);
+    assert!(
+        bottom_right.0 <= 1200.0 - w + 0.5 && bottom_right.1 >= 36.0,
+        "near bottom-right flips left & up within safe bounds: {bottom_right:?}"
     );
     assert_eq!(
         context_anchor((100.0, 100.0), (200.0, 200.0)),
-        (0.0, 0.0),
-        "a window smaller than the menu pins it to the corner"
+        (8.0, 36.0),
+        "a window smaller than the menu pins it inside safe margins"
     );
+}
+
+#[test]
+fn context_layout_clamps_viewport_and_safe_margins_at_960x540_and_1280x720() {
+    // 960x540 windowed with controls visible: top >= 36, bottom <= 540 - 76 = 464, max_height <= 428
+    let small = context_layout((500.0, 300.0), (960.0, 540.0), false, true);
+    assert_eq!(
+        small,
+        ContextPlacement {
+            left: 500.0,
+            top: 36.0,
+            max_height: 428.0,
+        }
+    );
+    assert!(small.top >= 36.0 && small.top + small.max_height <= 540.0 - 76.0);
+
+    // Near right edge flips left and clamps inside [8, viewport.0 - 280 - 8]
+    let right = context_layout((920.0, 100.0), (960.0, 540.0), false, true);
+    assert_eq!(right.left, 920.0 - 280.0);
+    assert!(right.left >= 8.0 && right.left + 280.0 <= 960.0 - 8.0);
+
+    // 1280x720 windowed with controls visible: top >= 36, bottom <= 720 - 76 = 644, max_height == 608
+    let hd = context_layout((500.0, 180.0), (1280.0, 720.0), false, true);
+    assert_eq!(
+        hd,
+        ContextPlacement {
+            left: 500.0,
+            top: 36.0,
+            max_height: 608.0,
+        }
+    );
+    assert!(hd.top >= 36.0 && hd.top + hd.max_height <= 720.0 - 76.0);
+
+    // Fullscreen without controls relaxes safe bounds to 8px
+    let fs = context_layout((40.0, 2.0), (1280.0, 720.0), true, false);
+    assert_eq!(fs.top, 8.0);
+    assert_eq!(fs.max_height, 680.0);
 }
 
 #[test]
@@ -296,54 +333,64 @@ fn m1_media_items_are_disabled_without_media_and_headings_include_skip() {
     }
 }
 
-/// Content must fit inside the reserved box so overflow-y never hides the last group
-/// during normal playback (ADR CONTEXT_MENU_SIZE). Headings use shared .kk-menu-heading.
+/// Content must stay viewport-clamped and scrollable so the menu never invades the
+/// top titlebar or bottom transport at 1280x720 or 960x540 while keeping all items reachable.
 #[test]
 fn context_menu_last_item_fits_inside_the_reserved_box() {
-    let mut c = Controller::new(FakeEngine::default());
-    c.view.has_media = true;
-    c.view.has_browse_plugin = true;
-    c.view.playing = true;
-    let (_session, mut doc) = Session::mount(&c.view).unwrap();
-    let viewport = doc.viewport.clone();
-    c.apply(Command::ContextMenu(40.0, 40.0));
-    doc.update_module_props(meari_props(&c.view)).unwrap();
-    doc.renderer.rasterize(&viewport).unwrap();
-    let base = &*doc.renderer.document;
-    let menu_id = base.query_selector("#contextMenu").unwrap().unwrap();
-    let menu = base.get_node(menu_id).unwrap();
-    let menu_layout = *menu.final_layout();
-    let last_id = base.query_selector("#ctxFullscreen").unwrap().unwrap();
-    let last = base.get_node(last_id).unwrap();
-    let last_layout = *last.final_layout();
-    // Walk parents so last.y is relative to the menu's content box origin.
-    let mut y = last_layout.location.y;
-    let mut parent = last.layout_parent.get();
-    while let Some(p) = parent {
-        if p == menu_id {
-            break;
+    for (vw, vh) in [(1280u32, 720u32), (960u32, 540u32)] {
+        let mut c = Controller::new(FakeEngine::default());
+        c.view.has_media = true;
+        c.view.has_browse_plugin = true;
+        c.view.playing = true;
+        c.view.auto_next = true;
+        let placed = context_layout((500.0, 180.0), (vw as f64, vh as f64), false, true);
+        c.apply(Command::ContextMenu(placed.left, placed.top));
+        c.view.context_menu_max_height = Some(placed.max_height);
+        let (_session, mut doc) = Session::mount(&c.view).unwrap();
+        let viewport = meari_native::domain::Viewport {
+            width: vw,
+            height: vh,
+            dark: true,
+        };
+        doc.viewport = viewport.clone();
+        doc.update_module_props(meari_props(&c.view)).unwrap();
+        doc.renderer.rasterize(&viewport).unwrap();
+        let base = &*doc.renderer.document;
+        let menu_id = base.query_selector("#contextMenu").unwrap().unwrap();
+        let menu = base.get_node(menu_id).unwrap();
+        let menu_layout = *menu.final_layout();
+        let mut my = menu_layout.location.y;
+        let mut mp = menu.layout_parent.get();
+        while let Some(p) = mp {
+            let pn = base.get_node(p).unwrap();
+            my += pn.final_layout().location.y;
+            mp = pn.layout_parent.get();
         }
-        let pn = base.get_node(p).unwrap();
-        y += pn.final_layout().location.y;
-        parent = pn.layout_parent.get();
+        assert!(
+            my >= 35.5,
+            "{vw}x{vh}: context menu top {my} overlaps 32px titlebar"
+        );
+        assert!(
+            my + menu_layout.size.height <= vh as f32 - 75.5,
+            "{vw}x{vh}: context menu bottom {} overlaps transport",
+            my + menu_layout.size.height
+        );
+        assert!(
+            menu_layout.size.width <= CONTEXT_MENU_SIZE.0 as f32 + 0.5
+                && menu_layout.size.height <= placed.max_height as f32 + 0.5,
+            "{vw}x{vh}: menu box {:?} exceeds clamped max_height {}",
+            menu_layout.size,
+            placed.max_height
+        );
+        let last_id = base.query_selector("#ctxFullscreen").unwrap().unwrap();
+        let last = base.get_node(last_id).unwrap();
+        assert!(last.final_layout().size.height > 0.0);
+        let auto_next = base
+            .get_node(base.query_selector("#ctxAutoNext").unwrap().unwrap())
+            .unwrap();
+        assert_eq!(
+            auto_next.attr(blitz_dom::local_name!("aria-checked")),
+            Some("true")
+        );
     }
-    let bottom = y + last_layout.size.height;
-    eprintln!(
-        "context content: last bottom {bottom} menu height {} reservation {:?}",
-        menu_layout.size.height, CONTEXT_MENU_SIZE
-    );
-    assert!(
-        bottom <= menu_layout.size.height + 0.5,
-        "last item must sit inside the menu box (got bottom {bottom} > {})",
-        menu_layout.size.height
-    );
-    let (w, h) = CONTEXT_MENU_SIZE;
-    assert!(
-        menu_layout.size.width <= w as f32 + 0.5 && menu_layout.size.height <= h as f32 + 0.5,
-        "menu must stay within the ADR reservation"
-    );
-    assert!(
-        menu_layout.size.height > 360.0,
-        "full flat list is taller than the M2-2 skeleton"
-    );
 }

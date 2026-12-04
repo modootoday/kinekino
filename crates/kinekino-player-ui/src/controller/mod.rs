@@ -14,7 +14,7 @@ mod tracks;
 pub use crate::port::Engine;
 use crate::session::Command;
 use crate::source::{PlaylistItem, View};
-use jobs::{Job, Level, Pending, Reply};
+use jobs::{Job, Level, Pending, Reply, Then};
 use kinekino_core::port::error::PortResult;
 use kinekino_core::source::{SourceError, SourceItem, SourceItemKind, StreamCandidate};
 use std::path::{Path, PathBuf};
@@ -110,8 +110,12 @@ pub struct Controller<E: Engine> {
     pending: Option<Pending>,
     /// The engine open in flight, if any.
     opening: Option<opening::Opening>,
+    /// Queued initial file index staged prior to surface creation.
+    staged: Option<usize>,
     /// Opened listings, outermost first, with the page shown.
     trail: Vec<Level>,
+    /// Last listing request that failed, for `BrowseRetry`.
+    failed_list: Option<(Level, Then)>,
     /// Rows currently shown (sources at the top level).
     listing: Vec<SourceItem>,
     next_page: Option<u32>,
@@ -153,7 +157,9 @@ impl<E: Engine> Controller<E> {
             catalog: None,
             pending: None,
             opening: None,
+            staged: None,
             trail: Vec::new(),
+            failed_list: None,
             listing: Vec::new(),
             next_page: None,
             resume: resume::Resume::default(),
@@ -208,6 +214,11 @@ impl<E: Engine> Controller<E> {
     }
 
     pub fn open(&mut self, media: &Path) {
+        let index = self.prepare_queue(media);
+        self.play(index);
+    }
+
+    pub(super) fn prepare_queue(&mut self, media: &Path) -> usize {
         let files = siblings(media);
         let index = files
             .iter()
@@ -228,7 +239,7 @@ impl<E: Engine> Controller<E> {
         self.files = files.into_iter().map(Media::Local).collect();
         self.generation += 1;
         self.forget_skip(); // a new queue: row numbers name other items
-        self.play(index);
+        index
     }
 
     /// Plays row `row` of the shown listing: the listing's playables become the queue,
@@ -381,6 +392,7 @@ impl<E: Engine> Controller<E> {
             Command::BrowseItem(_)
             | Command::BrowseMore
             | Command::BrowseBack
+            | Command::BrowseRetry
             | Command::BrowseSearch(_) => self.browse(&command),
             Command::BrowseLayout => self.view.browse_grid = !self.view.browse_grid,
             // Esc: menu (menu::route) → episode panel → browse back → leave fullscreen.
