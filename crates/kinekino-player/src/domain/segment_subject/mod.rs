@@ -16,6 +16,22 @@ pub struct SegmentSubjectRequest {
     pub confirmed: bool,
 }
 
+fn normalize_comparison_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for ch in path.chars() {
+        let normalized = if ch == '\\' { '/' } else { ch };
+        if normalized == '/' && out.ends_with('/') {
+            continue;
+        }
+        out.push(normalized);
+    }
+    let bytes = out.as_bytes();
+    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/' {
+        out.make_ascii_lowercase();
+    }
+    out
+}
+
 impl SegmentSubjectRequest {
     pub fn validate(&self) -> Result<(), &'static str> {
         for path in [&self.source_path, &self.output_mask_path] {
@@ -23,7 +39,9 @@ impl SegmentSubjectRequest {
                 return Err("Source and output mask must be absolute local .png paths");
             }
         }
-        if self.source_path == self.output_mask_path {
+        if normalize_comparison_path(&self.source_path)
+            == normalize_comparison_path(&self.output_mask_path)
+        {
             return Err("Output mask must be a distinct new .png path");
         }
         if self.model.trim().is_empty() || self.model.chars().any(char::is_whitespace) {
@@ -79,6 +97,13 @@ mod tests {
             "file:///a.png",
             "data:image/png;base64,AAAA.png",
             r"\\server\share\a.png",
+            "//server/share/a.png",
+            "//127.0.0.1/share/a.png",
+            "//?/UNC/localhost/share/a.png",
+            "//./NUL.png",
+            r"/\server\share\a.png",
+            r"\/server/share/a.png",
+            r"\server\share\a.png",
             "relative.png",
             &base.join("a.jpg").to_string_lossy(),
         ] {
@@ -90,6 +115,37 @@ mod tests {
         let mut same = valid.clone();
         same.output_mask_path = same.source_path.clone();
         assert!(same.validate().is_err());
+
+        assert_eq!(
+            normalize_comparison_path(r"C:\tmp\a.png"),
+            normalize_comparison_path("C:/tmp/a.png")
+        );
+        assert_eq!(
+            normalize_comparison_path(r"C:\tmp\a.png"),
+            normalize_comparison_path(r"C:\tmp\A.PNG")
+        );
+        assert_ne!(
+            normalize_comparison_path("/tmp/a.png"),
+            normalize_comparison_path("/tmp/A.PNG")
+        );
+
+        if is_absolute_local_path(r"C:\tmp\a.png") {
+            let mut sep_variant = valid.clone();
+            sep_variant.source_path = r"C:\tmp\a.png".into();
+            sep_variant.output_mask_path = "C:/tmp/a.png".into();
+            assert_eq!(
+                sep_variant.validate().unwrap_err(),
+                "Output mask must be a distinct new .png path"
+            );
+
+            let mut case_variant = valid.clone();
+            case_variant.source_path = r"C:\tmp\a.png".into();
+            case_variant.output_mask_path = r"C:\tmp\A.PNG".into();
+            assert_eq!(
+                case_variant.validate().unwrap_err(),
+                "Output mask must be a distinct new .png path"
+            );
+        }
 
         for bad_model in ["", "   ", "mock model"] {
             let mut req = valid.clone();

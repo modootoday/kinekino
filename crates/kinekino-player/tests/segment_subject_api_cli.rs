@@ -297,3 +297,65 @@ fn localhost_endpoint_client_and_cli_execute_and_enforce_conflicts_and_context()
     assert_eq!(cli_resp3["error"]["code"], "unsupported");
     assert!(!fixture.root.join("mask2.png").exists());
 }
+
+#[test]
+fn mock_segmentation_rejects_forward_slash_unc_without_fs_access() {
+    kinekino_platform::install();
+    let sdk = PlayerSdk::default().with_subject_segmentation(MockSubjectSegmentation);
+    let fixture = Fixture::new("unc");
+    let err = sdk
+        .segment_subject(
+            RequestContext::default(),
+            SegmentSubjectRequest {
+                source_path: "//localhost/nonexistent_share_probe/a.png".into(),
+                expected_source_sha256: None,
+                output_mask_path: fixture.output_mask_path.to_string_lossy().into_owned(),
+                model: "mock/segment".into(),
+                source_pts_us: Some(DecimalU64(0)),
+                confirmed: false,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidArgument, "{err:?}");
+}
+
+#[test]
+fn mock_segmentation_accepts_4k_16bit_rgba_png() {
+    kinekino_platform::install();
+    let sdk = PlayerSdk::default().with_subject_segmentation(MockSubjectSegmentation);
+    let fixture = Fixture::new("4k16");
+    let mut png_4k = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png_4k, 3840, 2160);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Sixteen);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&vec![0u8; 3840 * 2160 * 8])
+            .unwrap();
+        writer.finish().unwrap();
+    }
+    assert!(
+        png_4k.len() as u64 <= kinekino_player::domain::frame_capture::MAX_FRAME_PNG_BYTES,
+        "compressed size {}",
+        png_4k.len()
+    );
+    fs::write(&fixture.source_path, &png_4k).unwrap();
+    let receipt = sdk
+        .segment_subject(
+            RequestContext::default(),
+            SegmentSubjectRequest {
+                source_path: fixture.source_path.to_string_lossy().into_owned(),
+                expected_source_sha256: None,
+                output_mask_path: fixture.output_mask_path.to_string_lossy().into_owned(),
+                model: "mock/segment".into(),
+                source_pts_us: Some(DecimalU64(0)),
+                confirmed: false,
+            },
+        )
+        .expect("4K 16-bit RGBA PNG within frame budget should succeed");
+    assert_eq!(receipt.width_px, 3840);
+    assert_eq!(receipt.height_px, 2160);
+    assert_eq!(receipt.subject.review_state, MaskReviewState::Unreviewed);
+    assert!(receipt.coverage > 0.0 && receipt.coverage < 1.0);
+}

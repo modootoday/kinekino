@@ -369,3 +369,44 @@ fn polarity_never_inverts_for_all_zero_and_all_255_and_border_dominant_masks() {
     .unwrap();
     assert!((border_out.coverage - (14.0 / 16.0)).abs() < 1e-9);
 }
+
+#[test]
+fn grayscale_8bit_mask_with_trns_chunk_fails_protocol_uncharged() {
+    let input_png = solid_rgb_png(4, 4);
+    let frame = SegmentFrame {
+        png: &input_png,
+        width_px: 4,
+        height_px: 4,
+        source_pts_us: 0,
+    };
+    let mut mask_with_trns = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut mask_with_trns, 4, 4);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_trns(vec![0u8, 0u8]);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[255u8; 16]).unwrap();
+        writer.finish().unwrap();
+    }
+    let mut backend = Recording::new(MockBackend::default());
+    backend.override_output = Some(Output::SegmentSubject {
+        mask_png: mask_with_trns,
+    });
+    let mut guard = CostGuard::new(Budget::default());
+    let err = segment_frame(
+        &mut backend,
+        &mut guard,
+        &granted(),
+        &job(true),
+        &frame,
+        &|| false,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, SegmentError::Failed(InferenceError::Protocol(_))),
+        "{err:?}"
+    );
+    assert_eq!(backend.calls.get(), 1);
+    assert_eq!(ledger_len(&guard), 0);
+}

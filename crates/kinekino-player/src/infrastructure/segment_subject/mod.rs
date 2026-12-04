@@ -34,7 +34,8 @@ impl SubjectSegmentationPort for MockSubjectSegmentation {
             .map_err(|message| ApiError::new(ErrorCode::InvalidArgument, message))?;
         let (bytes, source_sha256) = read_verified_source_png(request)?;
         ensure_new_output_path(&request.output_mask_path)?;
-        let (width_px, height_px) = snapshot_export::inspect_static_png(&bytes)?;
+        let (width_px, height_px) =
+            snapshot_export::inspect_static_png_with_pixel_bytes(&bytes, 8)?;
         let source_pts_us = request.source_pts_us.unwrap_or(DecimalU64(0));
 
         let mut backend = MockBackend::default();

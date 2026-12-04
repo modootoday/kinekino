@@ -103,6 +103,12 @@ fn remote_urls_unc_and_relative_paths_are_refused_with_exit_2_without_connecting
         format!("file://{}", local.display()),
         "data:image/png;base64,iVBORw0KGgo=.png".to_owned(),
         r"\\server\share\frame.png".to_owned(),
+        "//server/share/a.png".to_owned(),
+        "//127.0.0.1/share/a.png".to_owned(),
+        "//?/UNC/localhost/share/a.png".to_owned(),
+        "//./NUL.png".to_owned(),
+        r"/\server\share\a.png".to_owned(),
+        r"\server\share\a.png".to_owned(),
         "relative.png".to_owned(),
         "".to_owned(),
     ];
@@ -132,6 +138,12 @@ fn remote_and_relative_output_mask_paths_are_refused_with_exit_2() {
         format!("file://{}", fixture.dir.join("mask.png").display()),
         "data:image/png;base64,AAAA.png".to_owned(),
         r"\\server\share\mask.png".to_owned(),
+        "//server/share/mask.png".to_owned(),
+        "//127.0.0.1/share/mask.png".to_owned(),
+        "//?/UNC/localhost/share/mask.png".to_owned(),
+        "//./NUL.png".to_owned(),
+        r"/\server\share\mask.png".to_owned(),
+        r"\server\share\mask.png".to_owned(),
         "relative_mask.png".to_owned(),
     ] {
         let mut payload = fixture.payload(json!(local_src));
@@ -145,4 +157,23 @@ fn remote_and_relative_output_mask_paths_are_refused_with_exit_2() {
     }
     assert!(!fixture.output.exists());
     sentinel.assert_untouched();
+}
+
+#[test]
+fn separator_and_case_equivalent_same_paths_are_refused_with_exit_2() {
+    for (src, out) in [
+        (r"C:\tmp\a.png", "C:/tmp/a.png"),
+        (r"C:\tmp\a.png", r"C:\tmp\A.PNG"),
+    ] {
+        let (code, response) = segment(json!({
+            "source_path": src,
+            "output_mask_path": out,
+            "model": "mock/segment"
+        }));
+        assert_eq!(code, Some(2), "{src} vs {out}: {response}");
+        assert_eq!(
+            response["error"]["code"], "invalid_argument",
+            "{src} vs {out}: {response}"
+        );
+    }
 }

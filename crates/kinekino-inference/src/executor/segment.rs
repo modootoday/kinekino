@@ -190,6 +190,9 @@ fn validate_mask_response(
     if reader.info().animation_control.is_some() {
         return Err(proto("animated mask PNG is not supported"));
     }
+    if reader.info().trns.is_some() {
+        return Err(proto("mask PNG must not carry tRNS transparency chunk"));
+    }
     if (reader.info().width, reader.info().height) != (width_px, height_px) {
         return Err(proto("mask PNG dimensions do not match input frame"));
     }
