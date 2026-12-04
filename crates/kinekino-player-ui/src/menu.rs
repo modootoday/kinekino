@@ -15,7 +15,7 @@ pub struct ContextPlacement {
 }
 
 /// Computes viewport-clamped placement and max-height for a right-click menu pressed at `press`,
-/// clearing the 32px titlebar (`top >= 36`) when windowed and 76px transport when controls show.
+/// clearing the 32px titlebar (`top >= 36`) when windowed and 97px bottom safe margin when controls show.
 pub fn context_layout(
     press: (f64, f64),
     viewport: (f64, f64),
@@ -25,7 +25,7 @@ pub fn context_layout(
     let (w, max_h) = CONTEXT_MENU_SIZE;
     let margin = 8.0;
     let top_safe = if fullscreen { 8.0 } else { 36.0 };
-    let bottom_safe = if controls_visible { 76.0 } else { 8.0 };
+    let bottom_safe = if controls_visible { 97.0 } else { 8.0 };
     let avail_h = (viewport.1 - top_safe - bottom_safe).max(160.0);
     let max_height = avail_h.min(max_h);
     let est_h = max_height.min(max_h);
@@ -36,10 +36,11 @@ pub fn context_layout(
         press.0
     };
     let left = raw_left.clamp(margin, max_left);
+    let max_top = (viewport.1 - bottom_safe - est_h).max(top_safe);
     let top = if press.1 + est_h <= viewport.1 - bottom_safe {
-        press.1.max(top_safe)
+        press.1.clamp(top_safe, max_top)
     } else if press.1 - est_h >= top_safe {
-        press.1 - est_h
+        (press.1 - est_h).clamp(top_safe, max_top)
     } else {
         top_safe
     };

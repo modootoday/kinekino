@@ -67,7 +67,7 @@ impl<E: Engine> App<E> {
             (x / scale, y / scale),
             viewport,
             view.fullscreen,
-            view.controls_visible,
+            view.controls_visible || !view.has_media,
         );
         shared.controller.view.context_menu_max_height = Some(placed.max_height);
         shared.run(Command::ContextMenu(placed.left, placed.top));
