@@ -5,6 +5,7 @@
 mod audio;
 mod diarize;
 mod ocr;
+mod segment;
 mod step;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,9 @@ mod translate;
 pub use audio::{SpeechRegion, speech_regions, wav_segment};
 pub use diarize::{Diarization, SpeakerSegment, assign_speakers, diarize};
 pub use ocr::{Frame, OcrSpans, ocr_frames};
+pub use segment::{
+    MaskPoint, SegmentError, SegmentFrame, SegmentOutcome, extract_polygon_px, segment_frame,
+};
 pub use step::{Spend, StepError};
 pub use translate::{Translation, translate, translation_prompt};
 
