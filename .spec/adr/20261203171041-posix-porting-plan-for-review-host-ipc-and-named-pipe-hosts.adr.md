@@ -53,3 +53,7 @@ Issue #30 lists POSIX porting of review host IPC and the named-pipe host as larg
 
 - Reconsider if `review_host` requires Win32-only media handle sharing semantics that cannot be expressed through `OsPolicy::fs()` / `OsPolicy::ipc()`.
 
+## Record
+
+- 2026-12-04: Slices 1–2 done (#98). Ungated `frame_tools::configured`, `execution_host`, and `review_host` in `kinekino-host` on POSIX over the OS-neutral `LocalIpc` transport and added cross-OS CLI integration tests in `crates/kinekino-cli/tests/job_host_cli.rs` (`--serve-execution` ready/RPC/stdin-EOF + structured `--serve-execution`/`--serve-review` error handling). Passed Linux CI (`test (ubuntu-26.04)`) and Windows compile gate.
+

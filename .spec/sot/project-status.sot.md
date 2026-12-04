@@ -3,7 +3,7 @@ id: sot:kinekino/project-status
 title: kinekino 현재 상태와 우선순위
 status: active
 created: 2026-10-29
-updated: 2026-12-03T20:54:00Z
+updated: 2026-12-04T04:43:07Z
 verify: manual
 ---
 
@@ -11,7 +11,7 @@ verify: manual
 
 ## Rule
 
-이 문서는 kinekino의 현재 상태를 한 곳에서만 적는 정본이다. 다른 문서는 상태를 복제하지 않고 이 문서를 링크한다. 기준 시점은 2026-12-04(UTC 2026-12-03), `main` `751e0e9`이다. 마일스톤 정의·완료 기준·조각별 기록은 [[plan:kinekino/20261031153240]]에, 기능 인벤토리(#)와 단계(P0~P9) 정의는 [[plan:kinekino/20261029151512]]에 있고 여기에는 상태만 적는다. 인벤토리 표의 행별 판정은 2026-10-29 시점 그대로라 현재 상태로 읽지 않는다.
+이 문서는 kinekino의 현재 상태를 한 곳에서만 적는 정본이다. 다른 문서는 상태를 복제하지 않고 이 문서를 링크한다. 기준 시점은 2026-12-04, `main` `6826943`(PR #97–#103, 통합 QA 근거 [[evidence:kinekino/20261204044307]])이다. 마일스톤 정의·완료 기준·조각별 기록은 [[plan:kinekino/20261031153240]]에, 기능 인벤토리(#)와 단계(P0~P9) 정의는 [[plan:kinekino/20261029151512]]에 있고 여기에는 상태만 적는다. 인벤토리 표의 행별 판정은 2026-10-29 시점 그대로라 현재 상태로 읽지 않는다.
 
 - **우선순위:** 재생 핵심 → 플레이어 UI → 호스트·플러그인 경계 → 제작 기능과 구조 정리 → 마무리(로드맵 원칙). 리팩터링은 lint 예외 확대·허용치 완화·테스트 skip 없이 allowlist를 실제로 줄이는 방향으로만 한다.
 - **구분:** 조각 병합, 실화면 확인, 마일스톤 닫힘은 서로 다른 판정이다. 아래에서 "완료"는 기록된 근거가 있는 것만, "미검증"은 실행 기록이 없는 것이다.
@@ -24,8 +24,8 @@ verify: manual
 |M2 플레이어 UI|닫힘(2026-11-08, Linux X11). 단축키·우클릭 메뉴·재생목록 패널·OSD·설정 창 제목 줄·창/트레이 아이콘(Linux X11, Windows `WM_SETICON`+`Shell_NotifyIconW` #94 실기 검증 완료)|macOS 창·트레이 아이콘(플랫폼 어댑터 대기), Wayland 트레이 미확인, 버튼 `:focus-visible`, WM 최대화 동기화 실화면 확인(코드·테스트 2026-11-16)|
 |M3 호스트·플러그인 경계|열림. M3-1~M3-8 조각 완료. 자격증명 저장소 제품 배선(OS 저장소 우선, 사용 불가 시 세션 저장소로 명시적 대체·보고) 및 Windows Credential Manager 어댑터(#91, `kinekino settings credentials` `backing: os` 실기 확인) 완료|macOS Keychain 어댑터 없음(macOS는 세션 대체로 동작), 실제 데스크톱 GUI 토큰 저장 확인 미실시|
 |M4 제작 기능(CLI)|열림. M4-1~M4-10 조각이 각 범위 안에서 완료. Linux에서 `execution_host_cli`·리뷰 스위트·`local_host`·`jobs` 컴파일·실행 확대(#68~#71)|완료 기준과 코드 대조 판정(카드·자산·클립 프로젝트·제안·모델·카탈로그·화자·리뷰 저장소 Linux CLI 해소; 결합 호스트·카드 리뷰 내보내기·미디어 다운로드는 Windows 전용 유지, 근거와 소유자 결정은 이슈 #30). 피사체 분할은 설계만(`segment_subject` unsupported), whisper는 실측 준비만(실측은 승인 후)|
-|M5 구조·플랫폼 정리|열림. M5-1~M5-8 기록. POSIX 고정 도구 실행(#48~#52), `native_playback` 포팅(#72), `M5-7` 플러그인 OS 격리 Linux `landlock`+`seccomp`(#86, #87) 및 Windows AppContainer(#93, 실제 Windows 11 정책 밖 파일 접근 거부 실기 검증) 완료. `M5-8` WebView2 프로토콜 세션(#57, Windows 실계약 `demo_engine_webview2` 통과 #45) 및 OS 중립 `BrowserProtocolSession` 포트·`ProtocolSessionObserver`(#92) 완료. POSIX 리뷰/named-pipe 호스트 이식 계획([[adr:kinekino/20261203171041]], #88) 기록|allowlist 2~4단계(보류), GPU 렌더, `M5-7` 암호화 minisign 키 신뢰 저장소, `M5-8` Unix provider 구현 및 `provider_host`/`playback_host` POSIX 연결, POSIX `execution_host`/`review_host` 이식 구현|
-|M6 마무리·배포 준비|가용 범위만 완료. 전체 미닫힘. `M6-3` Linux `.deb` 빌더·언팩 검증(`cargo xtask package-deb`, `release.yml` Linux 타깃 연결 #88) 완료|Windows 실재생(`libmpv-2.dll` 설치 후 `kinekino watch`), macOS 실기, 서명·설치 프로그램·릴리스(보류). 아래 OS별 상태 참고|
+|M5 구조·플랫폼 정리|열림. M5-1~M5-8 구현·검증. POSIX 고정 도구 실행(#48~#52), `native_playback` 포팅(#72), POSIX `execution_host`/`review_host` 언게이트(#98, [[adr:kinekino/20261203171041]]), `M5-6` Meari 0.3 opt-in GPU 창 합성(`--features window-gpu`, `--renderer cpu|gpu|gpu-allow-software`, Windows 11 RTX 2070 SUPER `vello-gpu` 실기 검증 #101, [[adr:kinekino/20261109041206]]), `M5-7` 플러그인 OS 격리 Linux `landlock`+`seccomp`(#86, #87) 및 Windows AppContainer(#93), Ed25519 minisign 암호화 서명·신뢰 키 저장소(#99), `PluginWorker`/`DocumentPlugin` 기본 샌드박스 배선·`plugins list` 보고(#100, [[adr:kinekino/20261109051610]]), `M5-8` WebView2 프로토콜 세션(#57, #45), OS 중립 `BrowserProtocolSession`/`ProtocolSessionObserver`(#92), `BrowserSessionPort`/`CdpSessionFactory`/`ProtocolBrowserHost`(#103, [[adr:kinekino/20261109071720]]) 완료|allowlist 2~4단계(보류), `provider_host`/`playback_host` POSIX 연결 후속|
+|M6 마무리·배포 준비|RC-B 사전 완료(릴리스·태그·macOS 실기 제외). `M6-3` Linux `.deb` 빌더·언팩 검증(`cargo xtask package-deb`, #88) 및 휴대용 Windows ZIP 빌더·언팩 검증(`cargo xtask package-win --check`, #102, [[adr:kinekino/20261109101726]]) 완료. Windows 11 실재생(`libmpv-2.dll`, `kinekino watch --smoke --capture`, `kinekino-libmpv` 8/8, `libmpv_end` 2/2, #45 닫힘) 완료. 통합 QA 근거 [[evidence:kinekino/20261204044307]]|macOS 실기(보류), 서명·설치 프로그램·릴리스·태그(보류). 아래 OS별 상태 참고|
 
 ## 게이트 상태
 
@@ -37,16 +37,16 @@ verify: manual
 ## OS별 상태
 
 - **Linux:** 주 개발·검증 OS. X11 실화면 확인 완료. Wayland는 hosted 러너(헤드리스 sway 1.11)에서 창 매핑·가장자리 드래그·리사이즈 30/30 확인. 리사이즈 지연 p50이 실행마다 39ms·235ms로 달라 원인 미규명. 실제 GPU·분수 배율·다른 컴포지터는 미확인.
-- **Windows:** 소유자 Windows 11 실기 검증(2026-12-04, #45, #60) 완료 항목: `demo_engine_webview2` 통과, `kinekino settings gui --smoke` Meari 0.3 실화면 통과, Credential Manager(#91)·AppContainer 샌드박스(#93)·창/트레이 아이콘(#94) 실기 테스트 통과, `playpilot guard` 2단계(#60) 통과, 경로·CRLF 결함 수정(#90) 후 핵심 테스트 스위트 통과. **실재생(`kinekino watch`)은 미검증**(`libmpv-2.dll` 미설치로 `LoadLibraryExW failed`, #45에 기록).
-- **macOS:** 지원 판정(ADR)만 있다. 프로세스 시작 스탬프(IPC 선행 조건)는 2026-11-16 `proc_pidinfo`로 구현했고 `aarch64-apple-darwin` clippy만 통과했다(macOS 실행 미검증). 실기 검증 없음.
+- **Windows:** 소유자 Windows 11 실기 검증(2026-12-04, #45·#60 닫힘, [[evidence:kinekino/20261204044307]]) 완료 항목: `demo_engine_webview2` 통과, `kinekino settings gui --smoke` Meari 0.3 실화면 통과, `libmpv-2.dll` 실재생(`kinekino watch --smoke --capture` `uploads: 3`, `kinekino-libmpv` 8/8, `libmpv_end` 2/2) 통과, Meari 0.3 opt-in GPU 창 합성(`--features window-gpu`, `vello-gpu` / NVIDIA GeForce RTX 2070 SUPER, #101) 통과, Credential Manager(#91)·AppContainer 기본 플러그인 샌드박스(#93, #100)·Ed25519 minisign 검증(#99)·창/트레이 아이콘(#94) 실기 테스트 통과, `cargo xtask package-win --check`(#102) 통과, `playpilot guard` 2단계(#60) 통과, 3회 플레이크 점검 0건.
+- **macOS:** 지원 판정(ADR)만 있다. 프로세스 시작 스탬프(IPC 선행 조건)는 2026-11-16 `proc_pidinfo`로 구현했고 `aarch64-apple-darwin` clippy만 통과했다(macOS 실행 미검증, 보류).
 
 ## 보류(사용자 지시 전에는 손대지 않음)
 
-릴리스·태그(`plugin-sdk-v0.1.0` 포함)·crates.io 게시, P7 실제 추론 호출·과금·실모델 실측, 미디어 다운로드, allowlist 2~4단계 추가 범위, UI 시안 작업 재개, DC-4(core 컨텍스트화·ID 이전) 구현 범위.
+릴리스·태그(`plugin-sdk-v0.1.0` 포함)·crates.io 게시, macOS 실기 검증, P7 실제 추론 호출·과금·실모델 실측, 미디어 다운로드, allowlist 2~4단계 추가 범위, UI 시안 작업 재개, DC-4(core 컨텍스트화·ID 이전) 구현 범위.
 
 ## 원격
 
-`origin`은 `modootoday/kinekino`이다. 열린 이슈는 소유자 결정(#8 로컬 작업 방식 문서 원본 제공 대기, #30 로드맵 현황), Windows 실재생 잔여 확인(#45 `libmpv-2.dll` 설치 후 `kinekino watch`)이다. `#54`·`#60`·`#83`은 닫혔고 열린 PR은 없다. `main` 반영은 PR로만 한다(토픽 브랜치 → PR → Linux 필수 체크 5종 통과 후 merge commit 자동 병합, [[adr:kinekino/20261116062843]], [[adr:kinekino/20261119194255]]). `main` 규칙은 `.github/rulesets/main-protected.json`(필수 체크 `lint`, `Public surface`, `Secret scan`, `test (ubuntu-26.04)`, `History`), 태그 규칙은 `.github/rulesets/v-tags.json`(ruleset `28679742` 적용 완료)이다.
+`origin`은 `modootoday/kinekino`이다. 열린 이슈는 소유자 결정(#8 로컬 작업 방식 문서 원본 제공 대기, #30 로드맵 현황)뿐이다. `#45`·`#54`·`#60`·`#83`은 모두 닫혔다. `main` 반영은 PR로만 한다(토픽 브랜치 → PR → Linux 필수 체크 5종 통과 후 merge commit 자동 병합, [[adr:kinekino/20261116062843]], [[adr:kinekino/20261119194255]]). `main` 규칙은 `.github/rulesets/main-protected.json`(필수 체크 `lint`, `Public surface`, `Secret scan`, `test (ubuntu-26.04)`, `History`), 태그 규칙은 `.github/rulesets/v-tags.json`(ruleset `28679742` 적용 완료)이다.
 
 ## 알려진 문서 불일치
 
