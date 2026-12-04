@@ -78,6 +78,8 @@ pub struct AssetLayerOutput {
 pub struct AssetBundleManifest {
     pub schema_version: String,
     pub plan: AssetBundlePlan,
+    pub sequence: AssetSequenceManifest,
+    pub recomposition: Vec<AssetFrameRecomposition>,
     pub project_file: AssetBundleFile,
     pub layers: Vec<AssetLayerOutput>,
     pub state: String,
@@ -166,8 +168,99 @@ impl<L: AssetProjectLease, P: AssetInputAdmission> AssetBundleOutputBuilder<L, P
         self.frames.push(frame);
         Ok(())
     }
+    fn verify_frames(
+        &self,
+        raster: &dyn AssetRasterPort,
+        control: &dyn MutationControl,
+    ) -> Result<Vec<AssetFrameRecomposition>, ApiError> {
+        let mut results = Vec::new();
+        for planned in self
+            .project
+            .plan()
+            .frames
+            .iter()
+            .filter(|f| f.missing_reason.is_none())
+        {
+            control.checkpoint()?;
+            let units: Vec<_> = self
+                .frames
+                .iter()
+                .filter(|f| f.rendered.unit().frame_position == planned.position)
+                .collect();
+            let first = units.first().ok_or_else(|| {
+                error(
+                    ErrorCode::NeedsInput,
+                    "Available frame missing rendered units",
+                )
+            })?;
+            let source = asset_generation::AssetRasterInput {
+                width: first.rendered.request().image.width,
+                height: first.rendered.request().image.height,
+                rgba: first.rendered.source_rgba(),
+                mask: first.rendered.source_mask(),
+            };
+            let fg_list: Vec<_> = units
+                .iter()
+                .filter(|u| u.rendered.request().layer == LayerKind::Foreground)
+                .collect();
+            let bg_list: Vec<_> = units
+                .iter()
+                .filter(|u| u.rendered.request().layer == LayerKind::Background)
+                .collect();
+            let pair_compatible = fg_list.len() == 1
+                && bg_list.len() == 1
+                && fg_list[0].rendered.request().transform.mask_threshold
+                    == bg_list[0].rendered.request().transform.mask_threshold
+                && fg_list[0].rendered.request().transform.feather_radius
+                    == bg_list[0].rendered.request().transform.feather_radius;
+            if pair_compatible || (fg_list.len() + bg_list.len() == 1) {
+                let fg = fg_list
+                    .first()
+                    .map(|u| (u.rendered.pixels(), u.rendered.request().transform));
+                let bg = bg_list
+                    .first()
+                    .map(|u| (u.rendered.pixels(), u.rendered.request().transform));
+                let metrics = raster.verify_recomposition(
+                    source,
+                    first.rendered.request().transform,
+                    fg,
+                    bg,
+                    control,
+                )?;
+                results.push(AssetFrameRecomposition::from_metrics(
+                    planned.position,
+                    planned.frame_id.clone(),
+                    metrics,
+                ));
+            } else {
+                for u in &units {
+                    let t = u.rendered.request().transform;
+                    let (fg, bg) = match u.rendered.request().layer {
+                        LayerKind::Foreground => (Some((u.rendered.pixels(), t)), None),
+                        LayerKind::Background => (None, Some((u.rendered.pixels(), t))),
+                    };
+                    let metrics = raster.verify_recomposition(source, t, fg, bg, control)?;
+                    results.push(AssetFrameRecomposition::from_metrics(
+                        planned.position,
+                        planned.frame_id.clone(),
+                        metrics,
+                    ));
+                }
+            }
+        }
+        if results.iter().any(|r| !r.passed) {
+            let mut err = error(
+                ErrorCode::EngineFailed,
+                "Asset recomposition verification failed",
+            );
+            err.details = serde_json::json!({"recomposition": results});
+            return Err(err);
+        }
+        Ok(results)
+    }
     pub fn finish(
         self,
+        raster: &dyn AssetRasterPort,
         control: &dyn MutationControl,
     ) -> Result<PreparedAssetBundleOutput<L, P>, ApiError> {
         control.checkpoint()?;
@@ -177,6 +270,8 @@ impl<L: AssetProjectLease, P: AssetInputAdmission> AssetBundleOutputBuilder<L, P
                 "Asset bundle has missing rendered units",
             ));
         }
+        let recomposition = self.verify_frames(raster, control)?;
+        let sequence = build_sequence_manifest(self.project.plan());
         let project_json = serde_json::to_vec(self.project.publication())
             .map_err(|_| error(ErrorCode::Internal, "Asset publication encoding failed"))?;
         let project_file = descriptor("project.json".into(), &project_json, "application/json");
@@ -224,6 +319,8 @@ impl<L: AssetProjectLease, P: AssetInputAdmission> AssetBundleOutputBuilder<L, P
         let manifest = AssetBundleManifest {
             schema_version: "asset-bundle/1".into(),
             plan: self.project.plan().clone(),
+            sequence,
+            recomposition,
             project_file,
             layers,
             state: "review_artifact".into(),

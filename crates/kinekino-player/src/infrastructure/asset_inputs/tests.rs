@@ -364,6 +364,16 @@ fn application_rejects_raster_alpha_mismatch_and_keeps_first_cancellation_error(
             output.mask[0] ^= 1;
             Ok(output)
         }
+        fn verify_recomposition(
+            &self,
+            source: AssetRasterInput<'_>,
+            fallback_transform: AssetTransform,
+            fg: Option<(&AssetRasterOutput, AssetTransform)>,
+            bg: Option<(&AssetRasterOutput, AssetTransform)>,
+            control: &dyn MutationControl,
+        ) -> Result<crate::application::asset_generation::RecompositionMetrics, ApiError> {
+            RustAssetRaster.verify_recomposition(source, fallback_transform, fg, bg, control)
+        }
     }
     let fixture = Fixture::new(false, false, false, false);
     let prepared = asset_generation::prepare(&fixture.request, &fixture.ports, &Control).unwrap();
@@ -432,4 +442,5 @@ fn ignored_invalid_icc_payload_remains_an_explicit_unsupported_source_profile() 
     );
 }
 mod existing;
+mod observed_review;
 mod review;

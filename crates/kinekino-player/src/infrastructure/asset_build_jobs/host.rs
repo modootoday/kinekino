@@ -14,6 +14,11 @@ pub struct OpenedAssetBuildHost {
     pub projects: Arc<dyn crate::application::asset_projects::AssetProjectStore>,
     pub executor: Arc<dyn JobExecutor>,
     pub config_sha256: String,
+    pub(super) config: Arc<AssetBuildHostConfig>,
+    pub(super) project_files: Arc<AssetProjectFiles>,
+    pub(super) inputs: Arc<FixedAssetInputs>,
+    pub(super) producer_guards: Arc<Vec<std::fs::File>>,
+    pub(super) host_guards: Arc<Vec<std::fs::File>>,
 }
 impl OpenedAssetBuildHost {
     pub fn open(path: &Path, expected_sha256: &str) -> Result<Self, ApiError> {
@@ -62,9 +67,9 @@ impl OpenedAssetBuildHost {
             )
         })?;
         if document.schema_version != "asset-build-host/1"
-            || document.build.images.is_empty()
+            || (document.build.images.is_empty() && document.build.observed_frames.is_empty())
             || document.build.masks.is_empty()
-            || document.build.images.len() > 4096
+            || document.build.images.len() + document.build.observed_frames.len() > 4096
             || document.build.masks.len() > 4096
         {
             return Err(error(
@@ -95,6 +100,11 @@ impl OpenedAssetBuildHost {
                 &executor.config.artifact_root,
             )?),
             projects: executor.projects.clone(),
+            config: executor.config.clone(),
+            project_files: executor.projects.clone(),
+            inputs: executor.inputs.clone(),
+            producer_guards: executor._producer_guards.clone(),
+            host_guards: executor._host_guards.clone(),
             executor: Arc::new(executor),
             config_sha256: expected_sha256.into(),
         })

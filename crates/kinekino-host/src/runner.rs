@@ -5,6 +5,8 @@ use std::io::{Read, Write};
 const MAX_INPUT_BYTES: u64 = kinekino_player::application::local_host::MAX_REQUEST_BYTES as u64;
 #[path = "runner/adblock.rs"]
 pub mod adblock;
+#[path = "runner/asset_build.rs"]
+mod asset_build;
 #[path = "runner/in_process.rs"]
 mod in_process;
 #[path = "runner/transport_timeout.rs"]
@@ -374,6 +376,8 @@ fn parse(args: &[String]) -> Result<Request, ApiError> {
                     | "--card-project-root"
                     | "--clip-project-root"
                     | "--asset-project-root"
+                    | "--asset-build-config"
+                    | "--asset-build-config-sha256"
                     | "--job-root"
                     | "--catalog-root"
                     | "--model-root"
@@ -423,6 +427,8 @@ fn parse(args: &[String]) -> Result<Request, ApiError> {
                     | "--card-project-root"
                     | "--clip-project-root"
                     | "--asset-project-root"
+                    | "--asset-build-config"
+                    | "--asset-build-config-sha256"
                     | "--job-root"
                     | "--catalog-root"
                     | "--model-root"
@@ -479,6 +485,8 @@ fn parse(args: &[String]) -> Result<Request, ApiError> {
             || options.contains_key("--card-project-root")
             || options.contains_key("--clip-project-root")
             || options.contains_key("--asset-project-root")
+            || options.contains_key("--asset-build-config")
+            || options.contains_key("--asset-build-config-sha256")
             || options.contains_key("--job-root")
             || options.contains_key("--catalog-root")
             || options.contains_key("--model-root"))
@@ -501,6 +509,7 @@ fn parse(args: &[String]) -> Result<Request, ApiError> {
             "Pinned media configuration requires both settings flags and local review/user roots",
         ));
     }
+    asset_build::validate_options(&options)?;
     Ok(request)
 }
 fn execute_local(args: &[String], request: Request) -> Response {
@@ -676,6 +685,10 @@ fn execute_local(args: &[String], request: Request) -> Response {
         }
     } else {
         client
+    };
+    let client = match asset_build::configure(args, client) {
+        Ok(client) => client,
+        Err(error) => return Response::failure(request.context.request_id, error),
     };
     let client = if let Some(root) = args
         .windows(2)

@@ -1,6 +1,8 @@
 //! Original Jobs CPU asset attempts; process-owned admission remains disabled.
+mod direct;
 mod host;
 mod inspection;
+pub use direct::DirectAssetBuilder;
 pub use inspection::{AssetArtifactFiles, RetainedAssetArtifact};
 mod owned;
 mod publication;
@@ -18,11 +20,13 @@ use crate::{
     },
     domain::{
         api_values::DecimalU64,
-        asset_generation::{AssetFrameOrigin, AssetMaskReview},
+        asset_generation::{AssetFrameOrigin, AssetFrameRequest, AssetMaskReview},
     },
     infrastructure::{
         asset_bundle_encoding::RustAssetLayerEncoder,
-        asset_inputs::{FixedAssetImage, FixedAssetInputs, FixedAssetMask},
+        asset_inputs::{
+            FixedAssetImage, FixedAssetInputs, FixedAssetMask, FixedAssetReview, FixedObservedFrame,
+        },
         asset_projects::{AssetProjectFiles, NativeAssetProjectLease},
         asset_raster::RustAssetRaster,
     },
@@ -42,7 +46,11 @@ pub struct AssetBuildHostConfig {
     pub project_root: PathBuf,
     pub artifact_root: PathBuf,
     pub images: BTreeMap<String, FixedAssetImage>,
+    #[serde(default)]
+    pub observed_frames: BTreeMap<String, FixedObservedFrame>,
     pub masks: BTreeMap<String, FixedAssetMask>,
+    #[serde(default)]
+    pub reviews: BTreeMap<String, FixedAssetReview>,
 }
 #[derive(Clone)]
 pub struct AssetBuildJobExecutor {
@@ -114,6 +122,81 @@ fn parse(operation: &str, value: Value) -> Result<AssetBundleRequest, ApiError> 
         )
     })
 }
+pub(super) fn validate_unit_catalog(
+    config: &AssetBuildHostConfig,
+    selected: &AssetFrameRequest,
+) -> Result<(), ApiError> {
+    match &selected.image.origin {
+        AssetFrameOrigin::StaticPng => {
+            if config
+                .images
+                .get(&selected.image.blob.artifact_id)
+                .is_none_or(|entry| entry.pin != selected.image)
+            {
+                return Err(error(
+                    ErrorCode::SourceExpired,
+                    "Asset pins differ from fixed host catalog",
+                ));
+            }
+        }
+        AssetFrameOrigin::ObservedVideo { .. } => {
+            if config.observed_frames.is_empty() {
+                return Err(error(
+                    ErrorCode::Unsupported,
+                    "Observed video assets require an original frame-observation resolver",
+                ));
+            }
+            if config
+                .observed_frames
+                .get(&selected.image.blob.artifact_id)
+                .is_none_or(|entry| entry.pin != selected.image)
+            {
+                return Err(error(
+                    ErrorCode::SourceExpired,
+                    "Observed frame pins differ from fixed host catalog",
+                ));
+            }
+        }
+    }
+    if config
+        .masks
+        .get(&selected.mask.blob.artifact_id)
+        .is_none_or(|entry| entry.pin != selected.mask)
+    {
+        return Err(error(
+            ErrorCode::SourceExpired,
+            "Asset mask pins differ from fixed host catalog",
+        ));
+    }
+    match &selected.review {
+        AssetMaskReview::UnreviewedAcknowledged { .. } => Ok(()),
+        AssetMaskReview::Reference { record } => {
+            if config.reviews.is_empty() {
+                return Err(error(
+                    ErrorCode::Unsupported,
+                    "Authenticated mask review resolver is not configured",
+                ));
+            }
+            let entry = config
+                .reviews
+                .get(&record.artifact_id)
+                .filter(|entry| entry.record == *record && entry.mask == selected.mask)
+                .ok_or_else(|| {
+                    error(
+                        ErrorCode::SourceExpired,
+                        "Asset review differs from fixed host catalog",
+                    )
+                })?;
+            if !entry.usable {
+                return Err(error(
+                    ErrorCode::NeedsInput,
+                    "Mask user review is not usable",
+                ));
+            }
+            Ok(())
+        }
+    }
+}
 impl AssetBuildJobExecutor {
     pub fn open(config: AssetBuildHostConfig) -> Result<Self, ApiError> {
         if !crate::domain::identifiers::valid_sha256(&config.producer_sha256) {
@@ -148,9 +231,11 @@ impl AssetBuildJobExecutor {
         })?);
         Ok(Self {
             projects: Arc::new(AssetProjectFiles::open(&config.project_root)?),
-            inputs: Arc::new(FixedAssetInputs::new(
+            inputs: Arc::new(FixedAssetInputs::open_catalog(
                 config.images.clone(),
+                config.observed_frames.clone(),
                 config.masks.clone(),
+                config.reviews.clone(),
             )?),
             artifacts: Arc::new(publication::AssetArtifacts::open(&config.artifact_root)?),
             config: Arc::new(config),
@@ -173,33 +258,7 @@ impl AssetBuildJobExecutor {
                 .document
                 .frame_request(&unit.frame_id, &unit.layer_id)
                 .map_err(|_| error(ErrorCode::SourceExpired, "Captured asset selection changed"))?;
-            if !matches!(selected.image.origin, AssetFrameOrigin::StaticPng)
-                || !matches!(
-                    selected.review,
-                    AssetMaskReview::UnreviewedAcknowledged { .. }
-                )
-            {
-                return Err(error(
-                    ErrorCode::Unsupported,
-                    "Current native asset host requires static PNG and explicit unreviewed acknowledgement",
-                ));
-            }
-            if self
-                .config
-                .images
-                .get(&selected.image.blob.artifact_id)
-                .is_none_or(|entry| entry.pin != selected.image)
-                || self
-                    .config
-                    .masks
-                    .get(&selected.mask.blob.artifact_id)
-                    .is_none_or(|entry| entry.pin != selected.mask)
-            {
-                return Err(error(
-                    ErrorCode::SourceExpired,
-                    "Asset pins differ from fixed host catalog",
-                ));
-            }
+            validate_unit_catalog(&self.config, &selected)?;
         }
         Ok(captured)
     }
@@ -255,7 +314,7 @@ impl AssetBuildJobExecutor {
                 control,
             )?;
         }
-        builder.finish(control)
+        builder.finish(&RustAssetRaster, control)
     }
 }
 impl JobExecutor for AssetBuildJobExecutor {

@@ -133,12 +133,13 @@ pub(in crate::application::api) fn response() -> Value {
         ],
     )
 }
-fn constraints(available: bool) -> Value {
-    json!({"backend_available":available,"record_schema_version":"asset-project-publication/1","document_max_bytes":crate::domain::asset_generation::MAX_ASSET_DOCUMENT_BYTES,"immutable_publications":true,"publication_revision_distinct_from_edit_revision":true,"source_slots_retained":true,"full_history_validated":true,"idempotency_supported":false,"timeout_supported":false,"in_flight_cancel":false,"quality_approved":false,"source_admitted":false,"review_admitted":false,"build_assets_supported":false,"cross_field_bounds_validated_by_domain":true})
+fn constraints(available: bool, build_assets_available: bool) -> Value {
+    json!({"backend_available":available,"record_schema_version":"asset-project-publication/1","document_max_bytes":crate::domain::asset_generation::MAX_ASSET_DOCUMENT_BYTES,"immutable_publications":true,"publication_revision_distinct_from_edit_revision":true,"source_slots_retained":true,"full_history_validated":true,"idempotency_supported":false,"timeout_supported":false,"in_flight_cancel":false,"quality_approved":false,"source_admitted":false,"review_admitted":false,"build_assets_supported":build_assets_available,"cross_field_bounds_validated_by_domain":true})
 }
 pub(in crate::application::api) fn describe(
     payload: &Value,
     available: bool,
+    build_assets_available: bool,
 ) -> Result<Value, ApiError> {
     let command = payload["command"]
         .as_str()
@@ -169,10 +170,14 @@ pub(in crate::application::api) fn describe(
         context["properties"]["expected_revision"] = json!({"type":"null"});
     }
     Ok(
-        json!({"schema_version":"1","command":command,"status":if available {"supported"} else {"unsupported"},"request":object(json!({"context":context,"command":{"const":command},"payload":input}), &["context","command","payload"]),"response":object(json!({"api_version":{"const":"1"},"request_id":{"type":"string"},"ok":{"type":"boolean"},"data":nullable(response()),"error":{"type":["object","null"]}}), &["api_version","request_id","ok","data","error"]),"error_codes":ErrorCode::ALL,"constraints":constraints(available)}),
+        json!({"schema_version":"1","command":command,"status":if available {"supported"} else {"unsupported"},"request":object(json!({"context":context,"command":{"const":command},"payload":input}), &["context","command","payload"]),"response":object(json!({"api_version":{"const":"1"},"request_id":{"type":"string"},"ok":{"type":"boolean"},"data":nullable(response()),"error":{"type":["object","null"]}}), &["api_version","request_id","ok","data","error"]),"error_codes":ErrorCode::ALL,"constraints":constraints(available, build_assets_available)}),
     )
 }
-pub(in crate::application::api) fn capabilities(value: &mut Value, available: bool) {
+pub(in crate::application::api) fn capabilities(
+    value: &mut Value,
+    available: bool,
+    build_assets_available: bool,
+) {
     if let Some(commands) = value["commands"].as_array_mut() {
         for row in commands {
             if row["command"].as_str().is_some_and(super::is_command) {
@@ -184,5 +189,5 @@ pub(in crate::application::api) fn capabilities(value: &mut Value, available: bo
             }
         }
     }
-    value["asset_projects"] = constraints(available);
+    value["asset_projects"] = constraints(available, build_assets_available);
 }

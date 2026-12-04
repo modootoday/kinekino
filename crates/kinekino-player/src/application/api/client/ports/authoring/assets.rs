@@ -81,6 +81,18 @@ pub trait AssetClient: ApplicationClient {
             },
         )
     }
+    fn build_assets(
+        &self,
+        context: RequestContext,
+        input: crate::application::asset_bundle::BuildAssetsRequest,
+    ) -> Result<crate::application::asset_bundle::AssetBuildReceipt, ApiError> {
+        review_call(
+            self,
+            context,
+            crate::application::asset_bundle::BUILD_OPERATION,
+            input,
+        )
+    }
     fn read_review_text_asset(
         &self,
         context: RequestContext,

@@ -1,5 +1,7 @@
 //! Original publication lease and deterministic sequence plan; values do not admit pixels.
+mod manifest;
 mod output;
+mod ports;
 mod sources;
 use crate::{
     application::{
@@ -14,7 +16,9 @@ use crate::{
         identifiers::{valid_id, valid_sha256},
     },
 };
+pub use manifest::*;
 pub use output::*;
+pub use ports::AssetBuildPort;
 use serde::{Deserialize, Serialize};
 pub use sources::*;
 
@@ -274,6 +278,12 @@ impl<L: AssetProjectLease, P: AssetInputAdmission> RenderedAssetBundleFrame<L, P
     }
     pub fn request(&self) -> &AssetFrameRequest {
         self.rendered.request()
+    }
+    pub fn source_rgba(&self) -> &[u8] {
+        self.rendered.source_rgba()
+    }
+    pub fn source_mask(&self) -> &[u8] {
+        self.rendered.source_mask()
     }
     pub fn unreviewed_mask_warning(&self) -> bool {
         self.rendered.unreviewed_mask_warning()
