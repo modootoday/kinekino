@@ -33,6 +33,6 @@ pub mod player_gui;
 mod studio;
 pub use runner::{adblock, execute_value, run};
 pub use studio::{
-    SubtitleConvertLoss, SubtitleConvertPreview, execute_with_args, preview_subtitle_convert,
-    read_subtitle_preview,
+    PngSourceInfoHost, SubtitleConvertLoss, SubtitleConvertPreview, execute_endpoint_with_args,
+    execute_with_args, inspect_png_source, preview_subtitle_convert, read_subtitle_preview,
 };

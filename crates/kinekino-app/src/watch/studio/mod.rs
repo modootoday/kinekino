@@ -1,10 +1,13 @@
 //! Composition bridge implementing `kinekino_core::studio::StudioPort` via `kinekino_host`.
+mod cards;
+mod catalog;
+mod frame;
 mod mappers;
+mod short;
 mod subtitles;
 
 use crate::Env;
 use kinekino_core::studio::*;
-use mappers::{map_job_detail, map_job_summary, map_model_summary, parse_opt_u64, parse_u64};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,6 +18,9 @@ pub struct StudioRoots {
     pub job_root: Option<PathBuf>,
     pub project_root: Option<PathBuf>,
     pub proposal_root: Option<PathBuf>,
+    pub clip_project_root: Option<PathBuf>,
+    pub card_project_root: Option<PathBuf>,
+    pub job_endpoint: Option<String>,
 }
 
 impl StudioRoots {
@@ -25,6 +31,13 @@ impl StudioRoots {
             job_root: dir("KINEKINO_JOB_ROOT"),
             project_root: dir("KINEKINO_PROJECT_ROOT"),
             proposal_root: dir("KINEKINO_PROPOSAL_ROOT"),
+            clip_project_root: dir("KINEKINO_CLIP_PROJECT_ROOT"),
+            card_project_root: dir("KINEKINO_CARD_PROJECT_ROOT"),
+            job_endpoint: env
+                .get("KINEKINO_JOB_ENDPOINT")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
         }
     }
 
@@ -40,12 +53,15 @@ impl StudioRoots {
         push("--job-root", &self.job_root);
         push("--project-root", &self.project_root);
         push("--proposal-root", &self.proposal_root);
+        push("--clip-project-root", &self.clip_project_root);
+        push("--card-project-root", &self.card_project_root);
         args
     }
 }
 
 pub struct StudioBridge {
     args: Vec<String>,
+    job_endpoint: Option<String>,
     seq: AtomicU64,
 }
 
@@ -53,6 +69,7 @@ impl StudioBridge {
     pub fn new(roots: StudioRoots) -> Self {
         Self {
             args: roots.to_args(),
+            job_endpoint: roots.job_endpoint,
             seq: AtomicU64::new(1),
         }
     }
@@ -78,24 +95,52 @@ impl StudioBridge {
             "payload": payload,
         });
         let resp = kinekino_host::execute_with_args(&self.args, req);
-        if resp["ok"].as_bool() == Some(true) {
-            return Ok(resp["data"].clone());
-        }
-        let err = &resp["error"];
-        Err(StudioError {
-            code: err["code"].as_str().unwrap_or("internal").to_owned(),
-            message: err["message"]
-                .as_str()
-                .unwrap_or("Studio SDK request failed")
-                .to_owned(),
-            remediation: err["remediation"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned),
-            retryable: err["retryable"].as_bool().unwrap_or(false),
-            details: (!err["details"].is_null()).then(|| err["details"].clone()),
-        })
+        parse_host_response(resp)
     }
+
+    pub(super) fn call_job_host(
+        &self,
+        command: &str,
+        expected_revision: Option<String>,
+        idempotency_key: Option<String>,
+        payload: Value,
+    ) -> Result<Value, StudioError> {
+        if let Some(ep) = &self.job_endpoint {
+            let id = format!("studio-{}", self.seq.fetch_add(1, Ordering::Relaxed));
+            let req = json!({
+                "context": {
+                    "request_id": id,
+                    "api_version": "1",
+                    "expected_revision": expected_revision,
+                    "idempotency_key": idempotency_key,
+                },
+                "command": command,
+                "payload": payload,
+            });
+            return parse_host_response(kinekino_host::execute_endpoint_with_args(ep, req));
+        }
+        self.call(command, expected_revision, payload)
+    }
+}
+
+fn parse_host_response(resp: Value) -> Result<Value, StudioError> {
+    if resp["ok"].as_bool() == Some(true) {
+        return Ok(resp["data"].clone());
+    }
+    let err = &resp["error"];
+    Err(StudioError {
+        code: err["code"].as_str().unwrap_or("internal").to_owned(),
+        message: err["message"]
+            .as_str()
+            .unwrap_or("Studio SDK request failed")
+            .to_owned(),
+        remediation: err["remediation"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        retryable: err["retryable"].as_bool().unwrap_or(false),
+        details: (!err["details"].is_null()).then(|| err["details"].clone()),
+    })
 }
 
 fn cmd_supported(data: &Value, command: &str) -> bool {
@@ -106,18 +151,33 @@ fn cmd_supported(data: &Value, command: &str) -> bool {
     })
 }
 
+fn has_job_op(data: &Value, op: &str) -> bool {
+    data["jobs"]["operations"]
+        .as_array()
+        .is_some_and(|ops| ops.iter().any(|o| o.as_str() == Some(op)))
+}
+
 impl StudioPort for StudioBridge {
     fn capabilities(&self) -> StudioCapabilities {
         let Ok(data) = self.call("capabilities", None, json!({})) else {
             return StudioCapabilities::default();
         };
+        let remote = self.job_endpoint.as_deref().and_then(|_| {
+            self.call_job_host("capabilities", None, None, json!({}))
+                .ok()
+        });
+        let jobs_src = remote.as_ref().unwrap_or(&data);
+        let jobs_exec = jobs_src["jobs"]["execution_host_available"]
+            .as_bool()
+            .unwrap_or(false);
         StudioCapabilities {
             jobs_read: data["jobs"]["read_backend_available"]
                 .as_bool()
-                .unwrap_or(false),
-            jobs_execution: data["jobs"]["execution_host_available"]
-                .as_bool()
-                .unwrap_or(false),
+                .unwrap_or(false)
+                || jobs_src["jobs"]["read_backend_available"]
+                    .as_bool()
+                    .unwrap_or(false),
+            jobs_execution: jobs_exec,
             models_read: data["model_catalog"]["available"]
                 .as_bool()
                 .unwrap_or(false),
@@ -142,6 +202,31 @@ impl StudioPort for StudioBridge {
             proposals_read: cmd_supported(&data, "proposals.inspect"),
             proposals_list: cmd_supported(&data, "proposals.list"),
             proposals_export_subtitles: cmd_supported(&data, "proposals.export_subtitles"),
+            frame_capture: data["frame_capture"]["dependency"]["available"]
+                .as_bool()
+                .unwrap_or(false),
+            snapshot_export: data["snapshot_export"]["available"]
+                .as_bool()
+                .unwrap_or(false),
+            clip_projects: data["clip_projects"]["backend_available"]
+                .as_bool()
+                .unwrap_or(false),
+            clip_sources_inspect: jobs_src["clip_sources"]["backend_available"]
+                .as_bool()
+                .unwrap_or(false),
+            render_short_job: jobs_exec && has_job_op(jobs_src, "production.render_short"),
+            job_batches: jobs_src["job_batches"]["backend_available"]
+                .as_bool()
+                .unwrap_or(false),
+            card_projects: data["card_projects"]["backend_available"]
+                .as_bool()
+                .unwrap_or(false),
+            card_templates: data["card_templates"]["backend_available"]
+                .as_bool()
+                .unwrap_or(false),
+            card_review_png: cmd_supported(&data, "production.export_card_review_png"),
+            export_cards_job: jobs_exec && has_job_op(jobs_src, "production.export_cards"),
+            highlight_recommend: false,
         }
     }
 
@@ -156,133 +241,27 @@ impl StudioPort for StudioBridge {
     }
 
     fn list_jobs(&self, limit: usize) -> Result<JobListSnapshot, StudioError> {
-        let caps = self.capabilities();
-        let data = self.call(
-            "jobs.list",
-            None,
-            json!({ "cursor": null, "limit": limit.clamp(1, 200) }),
-        )?;
-        let jobs = data["jobs"]
-            .as_array()
-            .map(|arr| arr.iter().map(map_job_summary).collect())
-            .unwrap_or_default();
-        Ok(JobListSnapshot {
-            capability_read: caps.jobs_read,
-            capability_exec: caps.jobs_execution,
-            jobs,
-            has_next_page: !data["next_cursor"].is_null(),
-        })
+        catalog::list_jobs(self, limit)
     }
 
     fn get_job(&self, job_id: &str) -> Result<JobDetail, StudioError> {
-        let data = self.call("jobs.get", None, json!({ "job_id": job_id }))?;
-        Ok(map_job_detail(&data))
+        catalog::get_job(self, job_id)
     }
 
     fn cancel_job(&self, job_id: &str, expected_attempt: u64) -> Result<JobDetail, StudioError> {
-        let data = self.call(
-            "jobs.cancel",
-            None,
-            json!({ "job_id": job_id, "expected_attempt": expected_attempt.to_string() }),
-        )?;
-        Ok(map_job_detail(&data["job"]))
+        catalog::cancel_job(self, job_id, expected_attempt)
     }
 
     fn retry_job(&self, job_id: &str, expected_revision: u64) -> Result<JobDetail, StudioError> {
-        let data = self.call(
-            "jobs.retry",
-            Some(expected_revision.to_string()),
-            json!({ "job_id": job_id }),
-        )?;
-        Ok(map_job_detail(&data))
+        catalog::retry_job(self, job_id, expected_revision)
     }
 
     fn list_models(&self, task: Option<&str>) -> Result<ModelCatalogSnapshot, StudioError> {
-        let caps = self.capabilities();
-        let payload = match task.filter(|t| !t.is_empty() && *t != "all") {
-            Some(t) => json!({ "task": t }),
-            None => json!({}),
-        };
-        let data = self.call("models.list", None, payload)?;
-        let models = data["data"]["models"]
-            .as_array()
-            .map(|arr| arr.iter().map(|m| map_model_summary(m, None)).collect())
-            .unwrap_or_default();
-        Ok(ModelCatalogSnapshot {
-            catalog_sha256: data["catalog_sha256"].as_str().unwrap_or("").to_owned(),
-            verification_available: caps.models_verify,
-            runtime_admitted: data["runtime_admitted"].as_bool().unwrap_or(false),
-            quality_approved: data["quality_approved"].as_bool().unwrap_or(false),
-            license_permission: data["license_permission"]
-                .as_str()
-                .unwrap_or("not_verified")
-                .to_owned(),
-            models,
-        })
+        catalog::list_models(self, task)
     }
 
     fn inspect_model(&self, model_id: &str, revision: &str) -> Result<ModelDetail, StudioError> {
-        let data = self.call(
-            "models.inspect",
-            None,
-            json!({ "model_id": model_id, "revision": revision }),
-        )?;
-        let manifest = &data["data"]["manifest"];
-        let declared_files = manifest["files"].as_array().cloned().unwrap_or_default();
-        let local_files = data["data"]["local_files"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        let mut total_declared_bytes = 0u64;
-        let mut files = Vec::with_capacity(declared_files.len());
-        for f in &declared_files {
-            let path = f["path"].as_str().unwrap_or("").to_owned();
-            let expected = parse_opt_u64(&f["bytes"]);
-            total_declared_bytes = total_declared_bytes.saturating_add(expected.unwrap_or(0));
-            let obs = local_files
-                .iter()
-                .find(|o| o["path"].as_str() == Some(path.as_str()));
-            files.push(ModelFileStatus {
-                path,
-                state: obs
-                    .and_then(|o| o["state"].as_str())
-                    .unwrap_or("missing")
-                    .to_owned(),
-                expected_bytes: expected,
-                observed_bytes: obs.and_then(|o| parse_opt_u64(&o["observed_bytes"])),
-                expected_sha256: f["sha256"].as_str().map(str::to_owned),
-                observed_sha256: None,
-            });
-        }
-        let summary = map_model_summary(manifest, Some(declared_files.len()));
-        let supported_languages = manifest["supported_languages"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mem = &manifest["declared_measured_memory"];
-        Ok(ModelDetail {
-            summary,
-            catalog_sha256: data["catalog_sha256"].as_str().unwrap_or("").to_owned(),
-            supported_languages,
-            total_declared_bytes,
-            declared_ram_bytes: (!mem.is_null()).then(|| parse_u64(&mem["ram_bytes"])),
-            declared_vram_bytes: (!mem.is_null()).then(|| parse_u64(&mem["vram_bytes"])),
-            files,
-            integrity_status: data["data"]["integrity"]
-                .as_str()
-                .unwrap_or("not_verified")
-                .to_owned(),
-            runtime_admitted: data["runtime_admitted"].as_bool().unwrap_or(false),
-            quality_approved: data["quality_approved"].as_bool().unwrap_or(false),
-            license_permission: data["license_permission"]
-                .as_str()
-                .unwrap_or("not_verified")
-                .to_owned(),
-        })
+        catalog::inspect_model(self, model_id, revision)
     }
 
     fn verify_model(
@@ -292,66 +271,7 @@ impl StudioPort for StudioBridge {
         catalog_sha256: &str,
         maximum_bytes: u64,
     ) -> Result<ModelDetail, StudioError> {
-        let detail = self.inspect_model(model_id, revision)?;
-        let budget = maximum_bytes.max(detail.total_declared_bytes).max(1);
-        let res = self.call(
-            "models.verify",
-            None,
-            json!({
-                "model_id": model_id,
-                "revision": revision,
-                "catalog_sha256": catalog_sha256,
-                "maximum_bytes": budget.to_string(),
-            }),
-        );
-        let report = match res {
-            Ok(data) => data,
-            Err(err) => {
-                if let Some(details) = &err.details
-                    && details["data"]["verification"].is_object()
-                {
-                    let mut out = detail;
-                    out.integrity_status = details["data"]["integrity"]
-                        .as_str()
-                        .unwrap_or("not_matched")
-                        .to_owned();
-                    if let Some(vfiles) = details["data"]["verification"]["files"].as_array() {
-                        out.files = vfiles
-                            .iter()
-                            .map(|f| ModelFileStatus {
-                                path: f["path"].as_str().unwrap_or("").to_owned(),
-                                state: f["state"].as_str().unwrap_or("missing").to_owned(),
-                                expected_bytes: parse_opt_u64(&f["expected_bytes"]),
-                                observed_bytes: parse_opt_u64(&f["observed_bytes"]),
-                                expected_sha256: f["expected_sha256"].as_str().map(str::to_owned),
-                                observed_sha256: f["observed_sha256"].as_str().map(str::to_owned),
-                            })
-                            .collect();
-                    }
-                    return Ok(out);
-                }
-                return Err(err);
-            }
-        };
-        let mut out = detail;
-        out.integrity_status = report["data"]["integrity"]
-            .as_str()
-            .unwrap_or("matched_at_verification")
-            .to_owned();
-        if let Some(vfiles) = report["data"]["verification"]["files"].as_array() {
-            out.files = vfiles
-                .iter()
-                .map(|f| ModelFileStatus {
-                    path: f["path"].as_str().unwrap_or("").to_owned(),
-                    state: f["state"].as_str().unwrap_or("matched").to_owned(),
-                    expected_bytes: parse_opt_u64(&f["expected_bytes"]),
-                    observed_bytes: parse_opt_u64(&f["observed_bytes"]),
-                    expected_sha256: f["expected_sha256"].as_str().map(str::to_owned),
-                    observed_sha256: f["observed_sha256"].as_str().map(str::to_owned),
-                })
-                .collect();
-        }
-        Ok(out)
+        catalog::verify_model(self, model_id, revision, catalog_sha256, maximum_bytes)
     }
 
     fn inspect_project(
@@ -359,54 +279,14 @@ impl StudioPort for StudioBridge {
         project_id: &str,
         revision: Option<u64>,
     ) -> Result<ProjectExportSummary, StudioError> {
-        let data = self.call(
-            "projects.inspect",
-            None,
-            json!({
-                "project_id": project_id,
-                "revision": revision.map(|r| r.to_string()),
-            }),
-        )?;
-        let project = &data["project"];
-        Ok(ProjectExportSummary {
-            project_id: project["project_id"].as_str().unwrap_or("").to_owned(),
-            title: project["title"].as_str().unwrap_or("").to_owned(),
-            revision: parse_u64(&project["revision"]),
-            revision_sha256: data["revision_sha256"].as_str().unwrap_or("").to_owned(),
-            proposal_count: project["proposals"].as_array().map_or(0, |a| a.len()),
-            watching_label: project["watching"]["label"].as_str().map(str::to_owned),
-            watching_source: project["watching"]["source"]["kind"]
-                .as_str()
-                .map(str::to_owned),
-        })
+        catalog::inspect_project(self, project_id, revision)
     }
 
     fn export_project(
         &self,
         req: &ExportProjectRequest,
     ) -> Result<ExportProjectReceipt, StudioError> {
-        let data = self.call(
-            "projects.export",
-            None,
-            json!({
-                "project_id": req.project_id,
-                "revision": req.revision.to_string(),
-                "output_path": req.output_path,
-            }),
-        )?;
-        Ok(ExportProjectReceipt {
-            project_id: data["project_id"].as_str().unwrap_or("").to_owned(),
-            revision: parse_u64(&data["revision"]),
-            revision_sha256: data["revision_sha256"].as_str().unwrap_or("").to_owned(),
-            output_path: data["output_path"].as_str().unwrap_or("").to_owned(),
-            output_sha256: data["output_sha256"].as_str().unwrap_or("").to_owned(),
-            output_bytes: parse_u64(&data["output_bytes"]),
-            collision_policy: data["collision_policy"]
-                .as_str()
-                .unwrap_or("reject")
-                .to_owned(),
-            overwrite: data["overwrite"].as_bool().unwrap_or(false),
-        })
+        catalog::export_project(self, req)
     }
 
     fn preview_subtitle_convert(
@@ -470,5 +350,125 @@ impl StudioPort for StudioBridge {
         Err(StudioError::unsupported(
             "음성 인식(ASR)은 현재 미지원입니다.",
         ))
+    }
+
+    fn capture_frame(
+        &self,
+        req: &CaptureFrameRequest,
+    ) -> Result<CapturedFrameReceipt, StudioError> {
+        frame::capture_frame(self, req)
+    }
+
+    fn inspect_png_source(&self, path: &str) -> Result<PngSourceInfo, StudioError> {
+        frame::inspect_png_source(path)
+    }
+
+    fn export_snapshot(
+        &self,
+        req: &ExportSnapshotRequest,
+    ) -> Result<ExportSnapshotReceipt, StudioError> {
+        frame::export_snapshot(self, req)
+    }
+
+    fn list_clip_presets(&self) -> Result<Vec<ClipPresetOption>, StudioError> {
+        short::list_clip_presets(self)
+    }
+
+    fn inspect_clip_project(
+        &self,
+        document_id: &str,
+        revision: Option<u64>,
+    ) -> Result<ClipProjectSummary, StudioError> {
+        short::inspect_clip_project(self, document_id, revision)
+    }
+
+    fn save_clip_project(
+        &self,
+        req: &SaveClipProjectRequest,
+    ) -> Result<ClipProjectSummary, StudioError> {
+        short::save_clip_project(self, req)
+    }
+
+    fn submit_render_short(&self, req: &RenderShortRequest) -> Result<JobDetail, StudioError> {
+        short::submit_render_short(self, req)
+    }
+
+    fn list_highlight_proposals(&self) -> Result<CorrectionProposalList, StudioError> {
+        short::list_highlight_proposals(self)
+    }
+
+    fn inspect_highlight_proposal(
+        &self,
+        proposal_id: &str,
+    ) -> Result<HighlightProposalDetail, StudioError> {
+        short::inspect_highlight_proposal(self, proposal_id)
+    }
+
+    fn edit_highlight_proposal(
+        &self,
+        req: &EditHighlightsRequest,
+    ) -> Result<HighlightProposalDetail, StudioError> {
+        short::edit_highlight_proposal(self, req)
+    }
+
+    fn inspect_job_batch(&self, batch_id: &str) -> Result<JobBatchSnapshot, StudioError> {
+        short::inspect_job_batch(self, batch_id)
+    }
+
+    fn mutate_job_batch(
+        &self,
+        batch_id: &str,
+        expected_revision: u64,
+        action: JobBatchAction,
+    ) -> Result<JobBatchSnapshot, StudioError> {
+        short::mutate_job_batch(self, batch_id, expected_revision, action)
+    }
+
+    fn list_card_proposals(&self) -> Result<CorrectionProposalList, StudioError> {
+        cards::list_card_proposals(self)
+    }
+
+    fn inspect_cards_proposal(
+        &self,
+        proposal_id: &str,
+    ) -> Result<CardsProposalDetail, StudioError> {
+        cards::inspect_cards_proposal(self, proposal_id)
+    }
+
+    fn edit_cards_proposal(
+        &self,
+        req: &EditCardsProposalRequest,
+    ) -> Result<CardsProposalDetail, StudioError> {
+        cards::edit_cards_proposal(self, req)
+    }
+
+    fn inspect_card_project(
+        &self,
+        document_id: &str,
+        revision: Option<u64>,
+    ) -> Result<CardProjectSummary, StudioError> {
+        cards::inspect_card_project(self, document_id, revision)
+    }
+
+    fn save_card_project(
+        &self,
+        req: &SaveCardProjectRequest,
+    ) -> Result<CardProjectSummary, StudioError> {
+        cards::save_card_project(self, req)
+    }
+
+    fn list_card_templates(&self) -> Result<Vec<CardTemplateOption>, StudioError> {
+        cards::list_card_templates(self)
+    }
+
+    fn export_card_review_png(
+        &self,
+        req: &ExportCardReviewPngRequest,
+    ) -> Result<CardReviewPngReceipt, StudioError> {
+        cards::export_card_review_png(self, req)
+    }
+
+    fn submit_export_cards(&self, req: &ExportCardsJobRequest) -> Result<JobDetail, StudioError> {
+        cards::submit_export_cards(self, req)
     }
 }

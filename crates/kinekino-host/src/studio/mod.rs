@@ -1,7 +1,11 @@
 //! In-process Studio SDK execution configured by root flags (`--model-root`, `--job-root`,
-//! `--project-root`, `--proposal-root`) without spawning a child process or touching `runner.rs`.
-use kinekino_player::application::api::{ApiError, ErrorCode, PlayerSdk, Request, Response};
+//! `--project-root`, `--proposal-root`, `--clip-project-root`, `--card-project-root`)
+//! without spawning a child process or touching `runner.rs`.
+use kinekino_player::application::api::{
+    ApiError, ApplicationClient, ErrorCode, PlayerSdk, Request, Response,
+};
 use kinekino_player::infrastructure;
+use std::io::{Cursor, Read};
 use std::path::Path;
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
@@ -58,6 +62,31 @@ fn execute_configured(args: &[String], request: Request) -> Response {
     } else {
         client
     };
+
+    let client = if let Some(root) = flag(args, "--clip-project-root") {
+        match infrastructure::clip_projects::ClipProjectFiles::open(Path::new(root)) {
+            Ok(store) => client.with_clip_project_store(store),
+            Err(error) => return Response::failure(request_id, error),
+        }
+    } else {
+        client
+    };
+
+    let client = if let Some(root) = flag(args, "--card-project-root") {
+        match infrastructure::card_projects::CardProjectFiles::open(Path::new(root)) {
+            Ok(store) => client.with_card_project_store(store),
+            Err(error) => return Response::failure(request_id, error),
+        }
+    } else {
+        client
+    };
+
+    #[cfg(all(windows, feature = "card-review-export"))]
+    let client = client
+        .with_card_image_export(infrastructure::card_export::PngCardReviewExport)
+        .with_card_template_catalog(std::sync::Arc::new(
+            infrastructure::card_export::CardBundleFiles,
+        ));
 
     client.execute(request)
 }
@@ -215,4 +244,104 @@ pub fn read_subtitle_preview(path: &str, max_bytes: usize) -> Result<String, Api
         ));
     }
     Ok(truncate_utf8_preview(&raw, max_bytes.max(1)))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PngSourceInfoHost {
+    pub path: String,
+    pub sha256: String,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+}
+
+/// Validates and inspects an existing local static `.png` file without network/FFmpeg.
+pub fn inspect_png_source(path: &str) -> Result<PngSourceInfoHost, ApiError> {
+    use kinekino_player::domain::frame_capture::{MAX_FRAME_PNG_BYTES, is_absolute_local_path};
+    let trimmed = path.trim();
+    if trimmed.is_empty()
+        || !is_absolute_local_path(trimmed)
+        || !trimmed.to_ascii_lowercase().ends_with(".png")
+    {
+        return Err(ApiError::new(
+            ErrorCode::InvalidArgument,
+            "Source must be an explicit absolute local .png path",
+        ));
+    }
+    let canonical = Path::new(trimmed).canonicalize().map_err(|e| {
+        ApiError::new(
+            if e.kind() == std::io::ErrorKind::NotFound {
+                ErrorCode::NotFound
+            } else {
+                ErrorCode::InvalidArgument
+            },
+            format!("Cannot open source PNG: {e}"),
+        )
+    })?;
+    if canonical.to_string_lossy().starts_with(r"\\?\UNC\") {
+        return Err(ApiError::new(
+            ErrorCode::InvalidArgument,
+            "Network PNG sources are unsupported",
+        ));
+    }
+    let file = std::fs::File::open(&canonical)
+        .map_err(|e| ApiError::new(ErrorCode::InvalidArgument, format!("Cannot open PNG: {e}")))?;
+    if !file
+        .metadata()
+        .map_err(|e| ApiError::new(ErrorCode::InvalidArgument, format!("Cannot stat PNG: {e}")))?
+        .is_file()
+    {
+        return Err(ApiError::new(
+            ErrorCode::InvalidArgument,
+            "Source must be a regular PNG file",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_FRAME_PNG_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| ApiError::new(ErrorCode::InvalidArgument, format!("Cannot read PNG: {e}")))?;
+    if bytes.len() as u64 > MAX_FRAME_PNG_BYTES {
+        return Err(ApiError::new(
+            ErrorCode::ResourceExhausted,
+            "PNG exceeds the shared 64 MiB frame byte limit",
+        ));
+    }
+    let (byte_count, sha256) =
+        infrastructure::content_digest::sha256(&mut Cursor::new(&bytes), MAX_FRAME_PNG_BYTES)?;
+    let (width, height) = infrastructure::snapshot_export::inspect_static_png(&bytes)?;
+    Ok(PngSourceInfoHost {
+        path: trimmed.to_owned(),
+        sha256,
+        width,
+        height,
+        bytes: byte_count,
+    })
+}
+
+/// Forwards one strict Request JSON to an explicit `--serve-jobs` endpoint.
+pub fn execute_endpoint_with_args(endpoint: &str, request: serde_json::Value) -> serde_json::Value {
+    kinekino_platform::install();
+    let response = match serde_json::from_value::<Request>(request) {
+        Ok(request) => match request.validate() {
+            Ok(()) => {
+                let req_id = request.context.request_id.clone();
+                match infrastructure::local_host::EndpointClient::new(
+                    endpoint,
+                    infrastructure::local_host::TransportOptions::default(),
+                ) {
+                    Ok(client) => client.execute(request),
+                    Err(error) => Response::failure(req_id, error),
+                }
+            }
+            Err(error) => Response::failure("studio".into(), error),
+        },
+        Err(_) => Response::failure(
+            "studio".into(),
+            ApiError::new(
+                ErrorCode::InvalidArgument,
+                "Invalid request JSON or unknown field",
+            ),
+        ),
+    };
+    serde_json::to_value(&response).unwrap_or_default()
 }

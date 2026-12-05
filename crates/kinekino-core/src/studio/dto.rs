@@ -75,13 +75,23 @@ impl StudioWorkspace {
     }
 
     pub fn has_video_stage(self) -> bool {
-        matches!(self, Self::Overview | Self::Subtitles)
+        matches!(
+            self,
+            Self::Overview | Self::Subtitles | Self::Snapshot | Self::Short
+        )
     }
 
     pub fn is_implemented(self) -> bool {
         matches!(
             self,
-            Self::Overview | Self::Subtitles | Self::Models | Self::Queue | Self::Export
+            Self::Overview
+                | Self::Subtitles
+                | Self::Snapshot
+                | Self::Short
+                | Self::Cards
+                | Self::Models
+                | Self::Queue
+                | Self::Export
         )
     }
 }
@@ -138,6 +148,17 @@ pub struct StudioCapabilities {
     pub proposals_read: bool,
     pub proposals_list: bool,
     pub proposals_export_subtitles: bool,
+    pub frame_capture: bool,
+    pub snapshot_export: bool,
+    pub clip_projects: bool,
+    pub clip_sources_inspect: bool,
+    pub render_short_job: bool,
+    pub job_batches: bool,
+    pub card_projects: bool,
+    pub card_templates: bool,
+    pub card_review_png: bool,
+    pub export_cards_job: bool,
+    pub highlight_recommend: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

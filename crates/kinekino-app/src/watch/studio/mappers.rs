@@ -144,3 +144,47 @@ pub(super) fn parse_format_kind(
         _ => fallback,
     }
 }
+
+pub(super) fn serialize_err_to_studio(
+    val: Value,
+    message: String,
+    remediation: String,
+    retryable: bool,
+    details: Value,
+) -> StudioError {
+    StudioError {
+        code: val["code"]
+            .as_str()
+            .unwrap_or("invalid_argument")
+            .to_owned(),
+        message,
+        remediation: (!remediation.is_empty()).then_some(remediation),
+        retryable,
+        details: (!details.is_null() && details != serde_json::json!({})).then_some(details),
+    }
+}
+
+pub(super) fn map_proposal_list(data: &Value) -> CorrectionProposalList {
+    let rows = data["rows"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|r| CorrectionProposalRow {
+                    proposal_id: r["proposal_id"].as_str().unwrap_or("").to_owned(),
+                    draft_revision: parse_u64(&r["draft_revision"]),
+                    draft_state: r["draft_state"].as_str().unwrap_or("editable").to_owned(),
+                    source_id: r["source_id"].as_str().unwrap_or("").to_owned(),
+                    source_revision: parse_u64(&r["source_revision"]),
+                    source_sha256: r["source_sha256"].as_str().unwrap_or("").to_owned(),
+                    typed_item_count: r["typed_item_count"].as_u64().unwrap_or(0) as u32,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let next_cursor = data["next_cursor"].as_str().map(str::to_owned);
+    CorrectionProposalList {
+        rows,
+        has_next_page: next_cursor.is_some(),
+        next_cursor,
+    }
+}
