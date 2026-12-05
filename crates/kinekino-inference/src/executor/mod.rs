@@ -5,6 +5,7 @@
 mod audio;
 mod depth;
 mod diarize;
+pub mod embed;
 mod ocr;
 mod segment;
 mod step;
@@ -17,6 +18,7 @@ mod translate;
 pub use audio::{SpeechRegion, speech_regions, wav_segment};
 pub use depth::{DepthError, DepthFrame, DepthOutcome, estimate_depth};
 pub use diarize::{Diarization, SpeakerSegment, assign_speakers, diarize};
+pub use embed::{EmbedError, EmbedOutcome, embed};
 pub use ocr::{Frame, OcrSpans, ocr_frames};
 pub use segment::{
     MaskPoint, SegmentError, SegmentFrame, SegmentOutcome, extract_polygon_px, segment_frame,
