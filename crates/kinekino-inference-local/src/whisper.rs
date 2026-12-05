@@ -1,16 +1,21 @@
+use crate::pack_process::{
+    ProcessPackRunner, ScratchDir, model_file_name, probe_files, require_files,
+};
+use crate::port::{PackExecSpec, PackRunner};
 use kinekino_core::port::Adapter;
 use kinekino_core::port::registry::{Availability, Registration, Role};
-use kinekino_inference::port::Output;
-use kinekino_inference::port::require_task;
+use kinekino_inference::port::local::LocalTaskAdapter;
+use kinekino_inference::port::{Output, require_task};
 use kinekino_inference::registry::{DynInference, InferenceRegistry, everywhere};
 use kinekino_inference::{
     Chunk, InferenceBackend, InferenceCaps, InferenceError, InferenceKind, InferenceRequest,
     InferenceResponse, InferenceSettings, Provenance, Task,
 };
 use serde_json::Value;
+use std::ffi::OsString;
+use std::fmt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const LOCAL_CAPS: InferenceCaps = InferenceCaps::of(&[Task::Transcribe]);
 
@@ -28,36 +33,39 @@ pub struct WhisperConfig {
     pub work_dir: PathBuf,
 }
 
-#[derive(Debug)]
 pub struct WhisperCliBackend {
     config: WhisperConfig,
+    model_name: String,
+    runner: Box<dyn PackRunner>,
     calls: u64,
+}
+
+impl fmt::Debug for WhisperCliBackend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WhisperCliBackend")
+            .field("config", &self.config)
+            .field("calls", &self.calls)
+            .finish()
+    }
 }
 
 impl WhisperCliBackend {
     pub fn new(config: WhisperConfig) -> Self {
-        Self { config, calls: 0 }
+        Self::with_runner(config, Box::new(ProcessPackRunner))
     }
 
-    pub fn availability(config: &WhisperConfig) -> Availability {
-        if !config.program.is_file() {
-            Availability::Missing(format!(
-                "whisper-cli not found: {}",
-                config.program.display()
-            ))
-        } else if !config.model.is_file() {
-            Availability::Missing(format!("model not found: {}", config.model.display()))
-        } else {
-            Availability::Available
+    pub fn with_runner(config: WhisperConfig, runner: Box<dyn PackRunner>) -> Self {
+        let model_name = model_file_name(&config.model);
+        Self {
+            config,
+            model_name,
+            runner,
+            calls: 0,
         }
     }
 
-    fn model_name(&self) -> String {
-        self.config
-            .model
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
+    pub fn availability(config: &WhisperConfig) -> Availability {
+        probe_files("whisper-cli", &config.program, &config.model)
     }
 
     fn invoke(
@@ -65,15 +73,10 @@ impl WhisperCliBackend {
         audio: &[u8],
         cancel: &dyn Fn() -> bool,
     ) -> Result<Output, InferenceError> {
+        require_files("whisper-cli", &self.config.program, &self.config.model)?;
         self.calls += 1;
-        let dir =
-            self.config
-                .work_dir
-                .join(format!("whisper-{}-{}", std::process::id(), self.calls));
-        std::fs::create_dir_all(&dir).map_err(|e| unavailable("work dir", &e))?;
-        let result = self.invoke_in(&dir, audio, cancel);
-        let _ = std::fs::remove_dir_all(&dir);
-        result
+        let scratch = ScratchDir::create(&self.config.work_dir, "whisper", self.calls)?;
+        self.invoke_in(scratch.path(), audio, cancel)
     }
 
     fn invoke_in(
@@ -83,69 +86,36 @@ impl WhisperCliBackend {
         cancel: &dyn Fn() -> bool,
     ) -> Result<Output, InferenceError> {
         let wav = dir.join("in.wav");
-        std::fs::write(&wav, audio).map_err(|e| unavailable("write wav", &e))?;
+        std::fs::write(&wav, audio)
+            .map_err(|e| InferenceError::Unavailable(format!("write wav: {e}")))?;
         let stem = dir.join("out");
         let c = &self.config;
-        let mut child = Command::new(&c.program)
-            .arg("-m")
-            .arg(&c.model)
-            .arg("-f")
-            .arg(&wav)
-            .args([
-                "-l",
-                &c.language,
-                "-t",
-                &c.threads.max(1).to_string(),
-                "-oj",
-                "-np",
-                "-of",
-            ])
-            .arg(&stem)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| unavailable("spawn whisper-cli", &e))?;
-        let started = Instant::now();
-        let status = loop {
-            if let Some(status) = child.try_wait().map_err(|e| unavailable("wait", &e))? {
-                break status;
-            }
-            let stop = if cancel() {
-                Some(InferenceError::Cancelled)
-            } else if started.elapsed() >= c.timeout {
-                Some(InferenceError::Timeout(format!(
-                    "whisper-cli after {:?}",
-                    c.timeout
-                )))
-            } else {
-                None
-            };
-            if let Some(err) = stop {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(err);
-            }
-            std::thread::sleep(Duration::from_millis(20));
+        let args: Vec<OsString> = vec![
+            "-m".into(),
+            c.model.as_os_str().to_os_string(),
+            "-f".into(),
+            wav.as_os_str().to_os_string(),
+            "-l".into(),
+            c.language.clone().into(),
+            "-t".into(),
+            c.threads.max(1).to_string().into(),
+            "-oj".into(),
+            "-np".into(),
+            "-of".into(),
+            stem.as_os_str().to_os_string(),
+        ];
+        let spec = PackExecSpec {
+            label: "whisper-cli".into(),
+            program: c.program.clone(),
+            model: c.model.clone(),
+            args,
+            timeout: c.timeout,
         };
-        if !status.success() {
-            let mut stderr = String::new();
-            if let Some(mut pipe) = child.stderr.take() {
-                let _ = std::io::Read::read_to_string(&mut pipe, &mut stderr);
-            }
-            let tail: String = stderr.lines().rev().take(3).collect::<Vec<_>>().join(" | ");
-            return Err(InferenceError::Unavailable(format!(
-                "whisper-cli exited {status}: {tail}"
-            )));
-        }
+        self.runner.run_in(dir, &spec, cancel)?;
         let json = std::fs::read_to_string(stem.with_extension("json"))
             .map_err(|e| InferenceError::Protocol(format!("whisper-cli json missing: {e}")))?;
         parse_whisper_json(&json)
     }
-}
-
-fn unavailable(what: &str, e: &std::io::Error) -> InferenceError {
-    InferenceError::Unavailable(format!("{what}: {e}"))
 }
 
 /// Parses whisper.cpp `-oj` output: `transcription[].offsets.{from,to}` (ms) and `text`.
@@ -197,6 +167,47 @@ impl Adapter for WhisperCliBackend {
     }
 }
 
+impl LocalTaskAdapter for WhisperCliBackend {
+    fn task(&self) -> Task {
+        Task::Transcribe
+    }
+
+    fn backend_id(&self) -> &str {
+        "local-pack/whisper.cpp"
+    }
+
+    fn model_name(&self) -> &str {
+        &self.model_name
+    }
+
+    fn availability(&self) -> Availability {
+        Self::availability(&self.config)
+    }
+
+    fn run(
+        &mut self,
+        request: &InferenceRequest,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Output, InferenceError> {
+        let InferenceRequest::Transcribe { audio, .. } = request else {
+            return Err(InferenceError::Unsupported(request.task().name().into()));
+        };
+        if audio.len() < 44
+            || &audio[..4] != b"RIFF"
+            || &audio[8..12] != b"WAVE"
+            || &audio[12..16] != b"fmt "
+        {
+            return Err(InferenceError::InvalidInput(
+                "expected a WAV segment".into(),
+            ));
+        }
+        if cancel() {
+            return Err(InferenceError::Cancelled);
+        }
+        self.invoke(audio, cancel)
+    }
+}
+
 impl InferenceBackend for WhisperCliBackend {
     /// Local compute is free; the guard still records a $0 ledger line.
     fn estimate_usd(&self, _request: &InferenceRequest) -> Option<f64> {
@@ -209,23 +220,12 @@ impl InferenceBackend for WhisperCliBackend {
         cancel: &dyn Fn() -> bool,
     ) -> Result<InferenceResponse, InferenceError> {
         require_task(LOCAL_CAPS, request)?;
-        let InferenceRequest::Transcribe { audio, .. } = request else {
-            return Err(InferenceError::Unsupported(request.task().name().into()));
-        };
-        if audio.len() < 44 || &audio[..4] != b"RIFF" {
-            return Err(InferenceError::InvalidInput(
-                "expected a WAV segment".into(),
-            ));
-        }
-        if cancel() {
-            return Err(InferenceError::Cancelled);
-        }
-        let output = self.invoke(audio, cancel)?;
+        let output = LocalTaskAdapter::run(self, request, cancel)?;
         Ok(InferenceResponse {
             output,
             provenance: Provenance {
                 backend: "local-pack/whisper.cpp".into(),
-                model: self.model_name(),
+                model: self.model_name.clone(),
                 provider: None,
                 cost_estimate_usd: 0.0,
                 fallback_from: None,
