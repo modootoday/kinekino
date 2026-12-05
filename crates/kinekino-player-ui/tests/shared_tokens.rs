@@ -20,6 +20,7 @@ const SHORTS_CSS: &str =
 const SUBTITLES_CSS: &str =
     include_str!("../../kinekino-player/src/presentation/web_ui/styles/subtitles.css");
 const PLAYER_CSS: &str = include_str!("../src/player.css");
+const STUDIO_VIEWS_CSS: &str = include_str!("../src/studio_views.css");
 const SETTINGS_CSS: &str = include_str!("../../kinekino-settings-ui/src/settings.css");
 
 fn defined_aw_tokens(css: &str) -> BTreeSet<String> {
@@ -86,6 +87,7 @@ fn all_stylesheets_reference_only_defined_aw_tokens() {
         ("shorts.css", SHORTS_CSS),
         ("subtitles.css", SUBTITLES_CSS),
         ("player.css", PLAYER_CSS),
+        ("studio_views.css", STUDIO_VIEWS_CSS),
         ("settings.css", SETTINGS_CSS),
     ];
     for (name, css) in sheets {
@@ -229,6 +231,11 @@ fn stylesheet_asset_urls_resolve_to_existing_design_files() {
         ),
         (manifest_dir.join("src"), "player.css", PLAYER_CSS),
         (
+            manifest_dir.join("src"),
+            "studio_views.css",
+            STUDIO_VIEWS_CSS,
+        ),
+        (
             manifest_dir.join("../kinekino-settings-ui/src"),
             "settings.css",
             SETTINGS_CSS,
@@ -333,6 +340,207 @@ fn player_css_has_no_banned_hex_or_hardcoded_skip_offset_and_defines_context_ico
         assert!(
             PLAYER_CSS.contains(&format!(".aw-icon-{icon}")),
             "player.css missing .aw-icon-{icon}"
+        );
+    }
+}
+
+fn parse_hex_color(hex: &str) -> Option<(u8, u8, u8)> {
+    let hex = hex.strip_prefix('#')?;
+    match hex.len() {
+        3 => {
+            let r = u8::from_str_radix(&hex[0..1], 16).ok()? * 17;
+            let g = u8::from_str_radix(&hex[1..2], 16).ok()? * 17;
+            let b = u8::from_str_radix(&hex[2..3], 16).ok()? * 17;
+            Some((r, g, b))
+        }
+        6 => {
+            let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+            Some((r, g, b))
+        }
+        _ => None,
+    }
+}
+
+fn token_hex_map(css: &str) -> std::collections::BTreeMap<String, (u8, u8, u8)> {
+    let mut map = std::collections::BTreeMap::new();
+    let mut rest = css;
+    while let Some(idx) = rest.find("--aw-") {
+        let after = &rest[idx..];
+        let name: String = after
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        let tail = &after[name.len()..];
+        if let Some(colon) = tail.strip_prefix(':') {
+            let val = colon.split(';').next().unwrap_or("").trim();
+            if let Some(rgb) = parse_hex_color(val) {
+                map.insert(name.clone(), rgb);
+            }
+        }
+        rest = &after[5..];
+    }
+    map
+}
+
+fn relative_luminance((r, g, b): (u8, u8, u8)) -> f64 {
+    let chan = |c: u8| {
+        let s = f64::from(c) / 255.0;
+        if s <= 0.03928 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b)
+}
+
+fn contrast_ratio(a: (u8, u8, u8), b: (u8, u8, u8)) -> f64 {
+    let la = relative_luminance(a);
+    let lb = relative_luminance(b);
+    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+fn has_raw_hex(css: &str) -> Option<String> {
+    let live = strip_css_comments(css);
+    for (idx, _) in live.match_indices('#') {
+        let hex: String = live[idx + 1..]
+            .chars()
+            .take_while(|c| c.is_ascii_hexdigit())
+            .collect();
+        if !hex.is_empty() {
+            return Some(format!("#{hex}"));
+        }
+    }
+    None
+}
+
+#[test]
+fn studio_css_uses_only_aw_tokens_fixes_filter_border_and_preserves_primary_contrast() {
+    assert_eq!(
+        has_raw_hex(STUDIO_CSS),
+        None,
+        "studio.css must use ONLY --aw-* tokens (zero raw hex)"
+    );
+    assert_eq!(
+        has_raw_hex(STUDIO_VIEWS_CSS),
+        None,
+        "studio_views.css must use ONLY --aw-* tokens (zero raw hex)"
+    );
+    let filter_rule = STUDIO_CSS
+        .lines()
+        .find(|line| line.trim_start().starts_with(".aw-filter {"))
+        .expect(".aw-filter rule in studio.css");
+    assert!(
+        filter_rule.contains("var(--aw-border-control)")
+            && !filter_rule.contains("var(--aw-border)"),
+        ".aw-filter must use --aw-border-control (>=3.0:1), got: {filter_rule}"
+    );
+    assert!(
+        !STUDIO_CSS.contains(".aw-button-primary { background: var(--aw-accent); border-color: var(--aw-accent); color: var(--aw-surface-chrome); }"),
+        "studio.css must not override .aw-button-primary color with --aw-surface-chrome; let components.css use --aw-on-accent"
+    );
+    let studio_item_rule = STUDIO_VIEWS_CSS
+        .lines()
+        .find(|line| line.trim_start().starts_with(".kk-studio-item {"))
+        .expect(".kk-studio-item rule in studio_views.css");
+    assert!(
+        studio_item_rule.contains("solid var(--aw-border-control)")
+            && !studio_item_rule.contains("solid var(--aw-border)"),
+        ".kk-studio-item must use --aw-border-control (>=3.0:1), got: {studio_item_rule}"
+    );
+    for expected in [
+        ".aw-notice-warning",
+        ".aw-notice-danger",
+        ".aw-badge",
+        ".aw-two-col",
+    ] {
+        assert!(
+            STUDIO_CSS.contains(expected),
+            "studio.css missing required class {expected}"
+        );
+    }
+}
+
+#[test]
+fn studio_and_token_color_pairs_pass_wcag_2_1_aa() {
+    let tokens = token_hex_map(TOKENS_CSS);
+    let text_pairs = [
+        ("--aw-text", "--aw-surface-chrome"),
+        ("--aw-text", "--aw-surface-panel"),
+        ("--aw-text", "--aw-surface-field"),
+        ("--aw-text-secondary", "--aw-surface-chrome"),
+        ("--aw-text-secondary", "--aw-surface-panel"),
+        ("--aw-text-secondary", "--aw-surface-selected"),
+        ("--aw-text-muted", "--aw-surface-chrome"),
+        ("--aw-text-muted", "--aw-surface-panel"),
+        ("--aw-accent", "--aw-surface-chrome"),
+        ("--aw-accent", "--aw-surface-panel"),
+        ("--aw-accent", "--aw-warning-surface"),
+        ("--aw-on-accent", "--aw-accent"),
+        ("--aw-info-text", "--aw-info-surface"),
+        ("--aw-danger-text", "--aw-danger-surface"),
+    ];
+    for (fg, bg) in text_pairs {
+        let ratio = contrast_ratio(tokens[fg], tokens[bg]);
+        assert!(
+            ratio >= 4.5,
+            "WCAG AA text contrast failed for {fg} on {bg}: {ratio:.2}:1 (<4.5:1)"
+        );
+    }
+    let ui_pairs = [
+        ("--aw-border-control", "--aw-surface-field"),
+        ("--aw-border-control", "--aw-surface-panel"),
+        ("--aw-border-control", "--aw-surface-chrome"),
+        ("--aw-focus", "--aw-surface-panel"),
+        ("--aw-danger-border", "--aw-danger-surface"),
+        ("--aw-warning-border", "--aw-warning-surface"),
+        ("--aw-info-border", "--aw-info-surface"),
+    ];
+    for (fg, bg) in ui_pairs {
+        let ratio = contrast_ratio(tokens[fg], tokens[bg]);
+        assert!(
+            ratio >= 3.0,
+            "WCAG AA UI contrast failed for {fg} on {bg}: {ratio:.2}:1 (<3.0:1)"
+        );
+    }
+}
+
+#[test]
+fn player_styles_embed_studio_css_views_css_and_icons() {
+    let styles = kinekino_player_ui::prepare_styles().expect("styles::prepare()");
+    assert!(
+        styles.css.contains(".aw-studio-shell"),
+        "prepared CSS must embed studio.css"
+    );
+    assert!(
+        styles.css.contains(".kk-studio-root"),
+        "prepared CSS must embed studio_views.css"
+    );
+    for icon in [
+        "assets/design/icons/model.svg",
+        "assets/design/icons/export.svg",
+        "assets/design/icons/info.svg",
+        "assets/design/icons/warning.svg",
+        "assets/design/icons/subject.svg",
+        "assets/design/icons/layers.svg",
+        "assets/design/icons/cube.svg",
+        "assets/design/icons/image.svg",
+        "assets/design/icons/delete.svg",
+        "assets/design/icons/chevron-down.svg",
+        "assets/design/icons/file-output.svg",
+        "assets/design/icons/source-link.svg",
+    ] {
+        assert!(
+            styles
+                .assets
+                .manifest()
+                .files
+                .keys()
+                .any(|p| p.as_str() == icon),
+            "styles::prepare() missing embedded studio icon {icon}"
         );
     }
 }

@@ -1,5 +1,6 @@
 //! Player view model → bounded Meari TSX source. Playlist rows are fixed per mount; every
 //! changing value is a typed prop, so playback ticks update props without a remount.
+pub mod studio;
 mod view;
 
 pub use view::{BUTTONS, PRODUCT, PlaylistItem, Prop, View, props};
@@ -61,6 +62,9 @@ pub fn build(episodes: &[PlaylistItem]) -> String {
             jsx_text(&e.title)
         ));
     }
+    types.push_str(&studio::prop_types());
+    state.push_str(&studio::state_hooks());
+    let studio_shell = studio::render_shell();
     let click = |id: &str| format!("onClick={{() => set{id}Count(p => p + 1)}}");
     let caption = |id: &str, label: &str, icon: &str, class: &str| {
         format!(
@@ -75,7 +79,7 @@ export function KinekinoPlayer(props: Props) {{
 {state}  const [seekAt, setSeekAt] = useState("");
   const [volumeAt, setVolumeAt] = useState("");
   const [queryAt, setQueryAt] = useState("");
-  return <div id="player" className={{props.rootClass}}>
+  return <div id="appShell"><div id="player" className={{props.rootClass}} aria-hidden={{props.studioOpen}}>
   <main className={{props.frameClass}}>
     <div className="aw-viewing-chrome" hidden={{props.fullscreen}}>
       <div className="aw-window-chrome" role="banner">
@@ -102,6 +106,7 @@ export function KinekinoPlayer(props: Props) {{
           <div className="aw-start-actions">
             <button id="open" className="aw-button aw-button-primary" tabIndex={{props.startOpenTab}} {c_open}><span className="aw-icon aw-icon-folder" aria-hidden="true"></span>파일 열기</button>
             <button id="browse" className="aw-button" hidden={{props.noBrowsePlugin}} tabIndex={{props.startBrowseTab}} {c_browse}><span className="aw-icon aw-icon-search" aria-hidden="true"></span>작품 탐색</button>
+            <button id="openStudio" className="aw-button" tabIndex={{props.startOpenTab}} {c_open_studio}><span className="aw-icon aw-icon-segments" aria-hidden="true"></span>AI 제작</button>
           </div>
           <p className="aw-start-shortcut">Ctrl+O로 파일 열기</p>
           <p id="status" className={{props.statusClass}} role="status">{{props.status}}</p>
@@ -132,7 +137,7 @@ export function KinekinoPlayer(props: Props) {{
       </aside>
     </div>
     <section id="transport" className={{props.transportClass}} aria-label="재생 제어">
-      <div className="aw-seek-range"><input id="seek" className="aw-range-input" type="range" data-meari-range-parts="compact" min="0" max="1000" step="1" value={{props.seek}} aria-label="재생 위치" disabled={{props.noMedia}} tabIndex={{props.transportTab}} onChange={{event => setSeekAt(event.currentTarget.value)}}/></div>
+      <div className="aw-seek-range"><input id="seek" className="aw-range-input" type="range" data-meari-range-parts="compact" min="0" max="1000" step="1" value={{props.seek}} aria-label="재생 위치" disabled={{props.noMedia || props.studioOpen}} tabIndex={{props.transportTab}} onChange={{event => setSeekAt(event.currentTarget.value)}}/></div>
       <div className="aw-transport-row">
         <div className="aw-transport-group">
           {prev}
@@ -142,10 +147,11 @@ export function KinekinoPlayer(props: Props) {{
         </div>
         <div className="aw-transport-group">
           {mute}
-          <div className="aw-volume-range"><input id="volume" className="aw-range-input" type="range" data-meari-range-parts="compact" min="0" max="100" step="1" value={{props.volume}} aria-label="음량" tabIndex={{props.transportTab}} onChange={{event => setVolumeAt(event.currentTarget.value)}}/></div>
+          <div className="aw-volume-range"><input id="volume" className="aw-range-input" type="range" data-meari-range-parts="compact" min="0" max="100" step="1" value={{props.volume}} aria-label="음량" disabled={{props.studioOpen}} tabIndex={{props.transportTab}} onChange={{event => setVolumeAt(event.currentTarget.value)}}/></div>
           <span className="aw-divider"></span>
           {episodes}
           {fullscreen}
+          {studio_entry}
           <div className="kk-more">
             {more}
             <div id="menu" className="kk-menu" role="menu" aria-label="더 보기" hidden={{props.noMenu}}>
@@ -162,7 +168,7 @@ export function KinekinoPlayer(props: Props) {{
   </main>
   <div id="contextMenu" className="kk-menu kk-context-menu" role="menu" aria-label="메뉴" style={{props.contextMenuStyle}} hidden={{props.noContextMenu}}>
 {context_items}  </div>
-  </div>;
+  </div>{studio_shell}</div>;
 }}
 "#,
         min = caption(
@@ -185,6 +191,7 @@ export function KinekinoPlayer(props: Props) {{
         ),
         context_items = context_items(),
         c_open = click("open"),
+        c_open_studio = click("openStudio"),
         c_menu_open = click("menuOpen"),
         c_menu_episodes = click("menuEpisodes"),
         c_menu_fullscreen = click("menuFullscreen"),
@@ -196,6 +203,13 @@ export function KinekinoPlayer(props: Props) {{
         c_browse_to_sources = click("browseToSources"),
         c_skip = click("skipSegment"),
         c_clear_skip = click("clearSkip"),
+        studio_shell = studio_shell,
+        studio_entry = icon_button(
+            "studioEntry",
+            "\"AI 제작\"",
+            "\"aw-icon aw-icon-segments\"",
+            " tabIndex={props.transportTab}"
+        ),
         browse_layout = icon_button(
             "browseLayout",
             "{props.layoutLabel}",

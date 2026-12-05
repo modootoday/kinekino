@@ -1,7 +1,7 @@
 //! The OS window: Meari's prepared native driver hosting the player document with libmpv frames.
 use crate::controller::{Controller, Effect, Engine};
 use crate::session::Session;
-use crate::texture::VideoTexture;
+use crate::texture::{Latched, VideoTexture};
 pub mod actions;
 mod caption;
 mod context;
@@ -13,14 +13,12 @@ mod presence;
 mod renderer;
 mod typing;
 use actions::{PortRefusal, WindowOps};
-use kinekino_core::playback::{RgbaFrame, VideoSurface};
-use kinekino_core::port::error::PortResult;
 use meari::application::host_callbacks::PendingCallback;
+use meari_native::application::WindowOptions;
 use meari_native::application::window_actions::{ActionError, WindowAction};
 use meari_native::application::window_lifecycle::{
     CleanupProgress, CleanupRequest, CompletionSignal, NativeChild,
 };
-use meari_native::application::{Renderer, WindowOptions};
 use meari_native::domain::window_lifecycle::LifecycleLimits;
 use meari_native::infrastructure::native_host::{
     ChildWindowHost, CloseDecision, CloseRequest, HostEffects, HostLifecycle, HostStamp, HostTurn,
@@ -102,12 +100,13 @@ impl<E: Engine> Shared<E> {
 
     /// Readiness is consumed when read, so it is latched until the next commit uses it.
     fn due(&mut self) -> bool {
-        if self.controller.view.has_media && !self.ready {
+        let has_stage = crate::texture::active_video_id(&self.controller.view).is_some();
+        if has_stage && !self.ready {
             self.ready = self.controller.engine.frame_ready().unwrap_or(false);
         }
         self.dirty
             || self.capture.is_some()
-            || (self.controller.view.has_media && (self.ready || self.texture.uploads() == 0))
+            || (has_stage && (self.ready || self.texture.uploads() == 0))
     }
 
     fn fits(&self) -> bool {
@@ -126,37 +125,33 @@ impl<E: Engine> Shared<E> {
         let capture = self.capture.take();
         let shown = self.controller.view.browse_listing;
         let fresh = std::mem::replace(&mut self.listing, shown) != shown;
-        let has_media = self.controller.view.has_media;
+        let video_target = crate::texture::active_video_id(&self.controller.view);
         let ready = std::mem::take(&mut self.ready);
         let (texture, engine) = (&mut self.texture, &mut self.controller.engine);
-        let (view, focus) = (&self.controller.view, &mut self.focus);
+        let (session, view, focus) = (&mut self.session, &self.controller.view, &mut self.focus);
         let (captured, receipt) = self
             .handle
             .try_reproject(stamp, |doc| -> Result<bool, String> {
                 if let Some(props) = props {
+                    session.sync_export_path(doc, view);
                     doc.update_module_props(props)?;
                 }
                 typing::sync_focus(doc, view, focus);
                 if fresh {
                     typing::to_top(doc);
                 }
-                if has_media {
+                if let Some(target) = video_target {
                     let mut surface = Latched {
                         inner: engine,
                         ready,
                     };
-                    texture.upload(doc, &mut surface).map_err(|e| e.message)?;
+                    texture
+                        .upload_at(doc, &mut surface, target)
+                        .map_err(|e| e.message)?;
                 }
                 match capture {
                     Some(path) => {
-                        let viewport = doc.viewport.clone();
-                        let rgba = doc.renderer.rasterize(&viewport)?;
-                        kinekino_settings_ui::write_png(
-                            &path,
-                            viewport.width,
-                            viewport.height,
-                            &rgba,
-                        )?;
+                        actions::capture_png(doc, &path)?;
                         Ok(true)
                     }
                     None => Ok(false),
@@ -168,20 +163,6 @@ impl<E: Engine> Shared<E> {
             committed: Some(receipt),
             redraw: true,
         })
-    }
-}
-
-/// A surface whose readiness was already read (and latched) by the host.
-struct Latched<'a, E: Engine> {
-    inner: &'a mut E,
-    ready: bool,
-}
-impl<E: Engine> VideoSurface for Latched<'_, E> {
-    fn frame_ready(&mut self) -> PortResult<bool> {
-        Ok(self.ready)
-    }
-    fn render(&mut self, frame: &mut RgbaFrame) -> PortResult<()> {
-        self.inner.render(frame)
     }
 }
 
@@ -366,6 +347,19 @@ impl<E: Engine> App<E> {
                         self.opened();
                     }
                 }
+                Effect::PickExportPath {
+                    default_dir,
+                    default_name,
+                } => {
+                    let picked = crate::window::actions::pick_export_file(
+                        default_dir.as_deref(),
+                        &default_name,
+                    );
+                    let mut shared = self.shared.borrow_mut();
+                    if shared.controller.export_picked(picked.as_deref()) {
+                        shared.dirty = true;
+                    }
+                }
             }
         }
         let poll = Instant::now() >= self.next_poll;
@@ -381,7 +375,10 @@ impl<E: Engine> App<E> {
                 shared.dirty = true;
             }
         }
-        if self.shared.borrow().controller.is_opening() || Instant::now() >= self.next_poll {
+        if self.shared.borrow().controller.is_opening()
+            || self.shared.borrow().controller.view.studio.busy
+            || Instant::now() >= self.next_poll
+        {
             self.next_poll = Instant::now() + POLL;
             let mut shared = self.shared.borrow_mut();
             if shared.controller.poll() {

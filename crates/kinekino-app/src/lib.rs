@@ -15,6 +15,7 @@ mod watch;
 pub use args::Args;
 pub use config::{AppConfig, Source};
 pub use env::Env;
+pub use watch::studio::{StudioBridge, StudioRoots};
 
 use kinekino_browser::engine::registry::{self as browser, BrowserRegistry};
 use kinekino_core::port::{DisplayServer, ErrorCode, OsId, PortError, PortResult, TargetPlatform};

@@ -25,6 +25,14 @@ pub(super) struct Skip {
 }
 
 impl Skip {
+    pub(super) fn range(&self) -> Option<SkipRange> {
+        self.range
+    }
+
+    pub(super) fn open_start(&self) -> Option<f64> {
+        self.start
+    }
+
     fn with<T>(
         &mut self,
         call: impl FnOnce(&mut dyn SkipRangeStore) -> PortResult<T>,

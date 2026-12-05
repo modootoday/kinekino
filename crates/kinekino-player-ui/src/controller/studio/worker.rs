@@ -1,0 +1,245 @@
+//! Async Studio worker off the UI thread with monotonic generation tokens per slot.
+use kinekino_core::studio::*;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StudioSlot {
+    OverviewDetect,
+    QueueList,
+    QueueDetail,
+    QueueMutate,
+    ModelsList,
+    ModelsDetail,
+    ExportInspect,
+    ExportRun,
+}
+
+pub enum StudioReply {
+    DetectSegments(Result<DetectSegmentsOutcome, StudioError>),
+    JobList(Result<JobListSnapshot, StudioError>),
+    JobDetail(Result<JobDetail, StudioError>),
+    JobMutated(Result<JobDetail, StudioError>),
+    ModelList(Result<ModelCatalogSnapshot, StudioError>),
+    ModelDetail(Result<ModelDetail, StudioError>),
+    ProjectSummary(Result<ProjectExportSummary, StudioError>),
+    ProjectExported(Result<ExportProjectReceipt, StudioError>),
+}
+
+enum WorkerOutcome {
+    Reply(Box<StudioReply>),
+    Panicked,
+}
+
+struct Envelope {
+    slot: StudioSlot,
+    generation: u64,
+    outcome: WorkerOutcome,
+}
+
+struct PanicGuard {
+    tx: Sender<Envelope>,
+    slot: StudioSlot,
+    generation: u64,
+    armed: bool,
+}
+
+impl Drop for PanicGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = self.tx.send(Envelope {
+                slot: self.slot,
+                generation: self.generation,
+                outcome: WorkerOutcome::Panicked,
+            });
+        }
+    }
+}
+
+pub struct StudioWorker {
+    port: Arc<dyn StudioPort>,
+    tx: Sender<Envelope>,
+    rx: Receiver<Envelope>,
+    seq: u64,
+    latest: BTreeMap<StudioSlot, u64>,
+    in_flight: BTreeMap<StudioSlot, u64>,
+}
+
+impl StudioWorker {
+    pub fn new(port: Box<dyn StudioPort>) -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            port: Arc::from(port),
+            tx,
+            rx,
+            seq: 0,
+            latest: BTreeMap::new(),
+            in_flight: BTreeMap::new(),
+        }
+    }
+
+    pub fn capabilities_sync(&self) -> StudioCapabilities {
+        self.port.capabilities()
+    }
+
+    pub fn dispatch(
+        &mut self,
+        slot: StudioSlot,
+        call: impl FnOnce(&dyn StudioPort) -> StudioReply + Send + 'static,
+    ) {
+        self.seq += 1;
+        let generation = self.seq;
+        self.latest.insert(slot, generation);
+        self.in_flight.insert(slot, generation);
+        let port = Arc::clone(&self.port);
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let mut guard = PanicGuard {
+                tx: tx.clone(),
+                slot,
+                generation,
+                armed: true,
+            };
+            let reply = call(port.as_ref());
+            guard.armed = false;
+            let _ = tx.send(Envelope {
+                slot,
+                generation,
+                outcome: WorkerOutcome::Reply(Box::new(reply)),
+            });
+        });
+    }
+
+    fn panic_reply(slot: StudioSlot) -> StudioReply {
+        let err = StudioError {
+            code: "internal".into(),
+            message: "스튜디오 작업자 실행 중 예기치 않은 오류가 발생했습니다.".into(),
+            remediation: Some("작업을 다시 시도하세요.".into()),
+            retryable: true,
+            details: None,
+        };
+        match slot {
+            StudioSlot::OverviewDetect => StudioReply::DetectSegments(Err(err)),
+            StudioSlot::QueueList => StudioReply::JobList(Err(err)),
+            StudioSlot::QueueDetail => StudioReply::JobDetail(Err(err)),
+            StudioSlot::QueueMutate => StudioReply::JobMutated(Err(err)),
+            StudioSlot::ModelsList => StudioReply::ModelList(Err(err)),
+            StudioSlot::ModelsDetail => StudioReply::ModelDetail(Err(err)),
+            StudioSlot::ExportInspect => StudioReply::ProjectSummary(Err(err)),
+            StudioSlot::ExportRun => StudioReply::ProjectExported(Err(err)),
+        }
+    }
+
+    pub fn drain(&mut self) -> Vec<StudioReply> {
+        let mut out = Vec::new();
+        while let Ok(env) = self.rx.try_recv() {
+            if self.latest.get(&env.slot) == Some(&env.generation) {
+                self.in_flight.remove(&env.slot);
+                out.push(match env.outcome {
+                    WorkerOutcome::Reply(reply) => *reply,
+                    WorkerOutcome::Panicked => Self::panic_reply(env.slot),
+                });
+            }
+        }
+        out
+    }
+
+    pub fn is_busy(&self) -> bool {
+        !self.in_flight.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    struct PanickingPort;
+    impl StudioPort for PanickingPort {
+        fn capabilities(&self) -> StudioCapabilities {
+            StudioCapabilities::default()
+        }
+        fn detect_segments(
+            &self,
+            _media_path: Option<&str>,
+        ) -> Result<DetectSegmentsOutcome, StudioError> {
+            panic!("boom");
+        }
+        fn list_jobs(&self, _limit: usize) -> Result<JobListSnapshot, StudioError> {
+            panic!("boom");
+        }
+        fn get_job(&self, _job_id: &str) -> Result<JobDetail, StudioError> {
+            panic!("boom");
+        }
+        fn cancel_job(
+            &self,
+            _job_id: &str,
+            _expected_attempt: u64,
+        ) -> Result<JobDetail, StudioError> {
+            panic!("boom");
+        }
+        fn retry_job(
+            &self,
+            _job_id: &str,
+            _expected_revision: u64,
+        ) -> Result<JobDetail, StudioError> {
+            panic!("boom");
+        }
+        fn list_models(&self, _task: Option<&str>) -> Result<ModelCatalogSnapshot, StudioError> {
+            panic!("boom");
+        }
+        fn inspect_model(
+            &self,
+            _model_id: &str,
+            _revision: &str,
+        ) -> Result<ModelDetail, StudioError> {
+            panic!("boom");
+        }
+        fn verify_model(
+            &self,
+            _model_id: &str,
+            _revision: &str,
+            _catalog_sha256: &str,
+            _maximum_bytes: u64,
+        ) -> Result<ModelDetail, StudioError> {
+            panic!("boom");
+        }
+        fn inspect_project(
+            &self,
+            _project_id: &str,
+            _revision: Option<u64>,
+        ) -> Result<ProjectExportSummary, StudioError> {
+            panic!("boom");
+        }
+        fn export_project(
+            &self,
+            _req: &ExportProjectRequest,
+        ) -> Result<ExportProjectReceipt, StudioError> {
+            panic!("boom");
+        }
+    }
+
+    #[test]
+    fn worker_panic_clears_busy_and_emits_internal_error() {
+        let mut worker = StudioWorker::new(Box::new(PanickingPort));
+        worker.dispatch(StudioSlot::QueueList, |p| {
+            StudioReply::JobList(p.list_jobs(16))
+        });
+        assert!(worker.is_busy());
+        let mut replies = Vec::new();
+        for _ in 0..40 {
+            replies.extend(worker.drain());
+            if !worker.is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!worker.is_busy(), "in_flight must clear after panic");
+        assert_eq!(replies.len(), 1);
+        match &replies[0] {
+            StudioReply::JobList(Err(err)) => assert_eq!(err.code, "internal"),
+            _ => panic!("expected internal error reply after panic"),
+        }
+    }
+}

@@ -1,6 +1,8 @@
 //! `kinekino watch [<file>] [--smoke] [--capture <file.png>]` (plan P6): the Meari player
 //! window with libmpv frames. Same command on Linux and Windows; `--smoke` closes after
 //! the first frames (with `--capture`, after writing a PNG of the window).
+pub mod studio;
+
 use crate::args::Args;
 use kinekino_core::playback::{
     FilePlayerPrefsStore, FileResumeStore, FileSkipRangeStore, default_player_prefs_file,
@@ -10,6 +12,7 @@ use kinekino_libmpv::LibMpvSurface;
 use kinekino_player_ui::{Controller, Options, RendererChoice};
 use serde_json::json;
 use std::path::PathBuf;
+use studio::{StudioBridge, StudioRoots};
 
 fn usage(message: &str) -> (u8, String) {
     (
@@ -21,6 +24,7 @@ fn usage(message: &str) -> (u8, String) {
 
 pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
     let mut options = Options::default();
+    let mut roots = StudioRoots::from_env(env);
     let mut media = None;
     let mut i = 1;
     while let Some(arg) = args.get(i) {
@@ -39,6 +43,19 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
                     Some(Ok(choice)) => options.renderer = choice,
                     Some(Err(msg)) => return usage(&msg),
                     None => return usage("--renderer needs cpu, gpu, or gpu-allow-software"),
+                }
+            }
+            "--model-root" | "--job-root" | "--project-root" | "--proposal-root" => {
+                i += 1;
+                let Some(p) = args.get(i).map(PathBuf::from) else {
+                    return usage(&format!("{arg} needs a directory path"));
+                };
+                match arg {
+                    "--model-root" => roots.model_root = Some(p),
+                    "--job-root" => roots.job_root = Some(p),
+                    "--project-root" => roots.project_root = Some(p),
+                    "--proposal-root" => roots.proposal_root = Some(p),
+                    _ => {}
                 }
             }
             m if media.is_none() && !m.starts_with('-') => media = Some(PathBuf::from(m)),
@@ -79,6 +96,7 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
     if let Some(path) = prefs_file.filter(|_| !options.smoke) {
         controller = controller.with_prefs(Box::new(FilePlayerPrefsStore::at(path)));
     }
+    let controller = controller.with_studio(Box::new(StudioBridge::new(roots)));
     options.expect_media = media.is_some();
     options.initial_media = media;
     match kinekino_player_ui::run(controller, options) {

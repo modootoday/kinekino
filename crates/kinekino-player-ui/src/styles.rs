@@ -2,7 +2,7 @@
 //! delivered through the settings window's asset path (pinned Noto, declared icons).
 use kinekino_settings_ui::{Styles, prepare_with};
 
-const STYLES: [(&str, &str); 4] = [
+const STYLES: [(&str, &str); 6] = [
     (
         "crates/kinekino-player/src/presentation/web_ui/styles/tokens.css",
         include_str!("../../kinekino-player/src/presentation/web_ui/styles/tokens.css"),
@@ -16,8 +16,16 @@ const STYLES: [(&str, &str); 4] = [
         include_str!("../../kinekino-player/src/presentation/web_ui/styles/viewing.css"),
     ),
     (
+        "crates/kinekino-player/src/presentation/web_ui/styles/studio.css",
+        include_str!("../../kinekino-player/src/presentation/web_ui/styles/studio.css"),
+    ),
+    (
         "crates/kinekino-player-ui/src/player.css",
         include_str!("player.css"),
+    ),
+    (
+        "crates/kinekino-player-ui/src/studio_views.css",
+        include_str!("studio_views.css"),
     ),
 ];
 
@@ -30,7 +38,7 @@ macro_rules! asset {
     };
 }
 /// Every icon the stylesheets name must be declared, used here or not.
-const ICONS: [(&str, &[u8]); 32] = [
+const ICONS: [(&str, &[u8]); 46] = [
     asset!("assets/design/icons/brand.svg"),
     asset!("assets/design/window/minimize.svg"),
     asset!("assets/design/window/maximize.svg"),
@@ -63,6 +71,20 @@ const ICONS: [(&str, &[u8]); 32] = [
     asset!("assets/design/icons/segments.svg"),
     asset!("assets/design/icons/eraser.svg"),
     asset!("assets/design/icons/track-audio.svg"),
+    asset!("assets/design/icons/info.svg"),
+    asset!("assets/design/icons/subject.svg"),
+    asset!("assets/design/icons/image.svg"),
+    asset!("assets/design/icons/layers.svg"),
+    asset!("assets/design/icons/cube.svg"),
+    asset!("assets/design/icons/model.svg"),
+    asset!("assets/design/icons/export.svg"),
+    asset!("assets/design/icons/warning.svg"),
+    asset!("assets/design/icons/delete.svg"),
+    asset!("assets/design/icons/chevron-down.svg"),
+    asset!("assets/design/icons/file-output.svg"),
+    asset!("assets/design/icons/source-link.svg"),
+    asset!("assets/design/icons/undo.svg"),
+    asset!("assets/design/icons/eye.svg"),
 ];
 
 pub fn prepare() -> Result<Styles, String> {

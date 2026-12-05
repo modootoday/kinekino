@@ -9,6 +9,7 @@ mod resume;
 pub use resume::RESTORE_HOLD;
 pub use subtitles::TRANSPORT_HEIGHT_PX;
 mod skip;
+mod studio;
 mod subtitles;
 mod tracks;
 pub use crate::port::Engine;
@@ -56,6 +57,10 @@ pub enum Effect {
     Maximize(bool),
     Fullscreen(bool),
     PickFile,
+    PickExportPath {
+        default_dir: Option<String>,
+        default_name: String,
+    },
     Close,
 }
 
@@ -129,6 +134,7 @@ pub struct Controller<E: Engine> {
     subtitle_position: u32,
     /// The span the user marked to skip in the current item.
     skip: skip::Skip,
+    studio: studio::StudioState,
 }
 
 fn browse_error(e: &SourceError) -> String {
@@ -167,6 +173,7 @@ impl<E: Engine> Controller<E> {
             engine_subtitles: false,
             subtitle_position: subtitles::BOTTOM,
             skip: skip::Skip::default(),
+            studio: studio::StudioState::default(),
         }
     }
 
@@ -386,6 +393,9 @@ impl<E: Engine> Controller<E> {
         if matches!(command, Command::ExitFullscreen) && self.cancel_open() {
             return None;
         }
+        if let Some(effect) = self.apply_studio(&command) {
+            return effect;
+        }
         match command {
             Command::Open => return Some(Effect::PickFile),
             Command::Browse => self.show_sources(),
@@ -499,7 +509,7 @@ impl<E: Engine> Controller<E> {
 
     /// Reads time and duration from the engine; true when the view changed.
     pub fn poll(&mut self) -> bool {
-        let settled = self.settle(None) | self.settle_open();
+        let settled = self.settle(None) | self.settle_open() | self.poll_studio();
         // While opening, the replaced file's time and end say nothing about the new one.
         if !self.view.has_media || self.opening.is_some() {
             return settled;

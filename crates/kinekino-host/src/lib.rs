@@ -30,4 +30,6 @@ mod runner;
 pub mod fixtures;
 #[path = "player_gui/mod.rs"]
 pub mod player_gui;
+mod studio;
 pub use runner::{adblock, execute_value, run};
+pub use studio::execute_with_args;

@@ -21,7 +21,9 @@ pub use controller::{
 pub use keys::{shortcut, shortcut_event};
 pub use menu::{CONTEXT_MENU_SIZE, ContextPlacement, context_anchor, context_layout};
 pub use session::{Command, Mockup, Session, VIEWPORT, activate, clock, meari_props, path_of};
+pub use source::studio::StudioView;
 pub use source::{PRODUCT, PlaylistItem, View};
-pub use texture::{VIDEO_ID, VideoTexture};
+pub use styles::prepare as prepare_styles;
+pub use texture::{STUDIO_VIDEO_ID, VIDEO_ID, VideoTexture, active_video_id};
 pub use window::actions::{PortRefusal, WindowOps, perform};
 pub use window::{Options, RendererChoice, RendererReport, Report, run};
