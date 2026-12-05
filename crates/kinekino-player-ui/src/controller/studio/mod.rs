@@ -1,15 +1,35 @@
-//! Studio controller state machine: navigation, worker replies, and 4 real workspaces.
+//! Studio controller state machine: navigation, worker replies, and real workspaces.
 mod export;
 mod models;
 mod overview;
 mod queue;
+mod subtitles;
 mod worker;
 
 use crate::controller::{Controller, Effect, Engine};
 use crate::session::Command;
+use kinekino_core::playback::SkipRange;
 use kinekino_core::studio::{StudioCapabilities, StudioPort, StudioWorkspace};
 use std::path::Path;
 use worker::{StudioReply, StudioWorker};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StudioFilePick {
+    ExportOutput,
+    SpeechTranscriptIn,
+    SpeechSubtitleOut,
+    CorrectionExportOut,
+    ConvertInput,
+    ConvertOutput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StudioFilePickRequest {
+    pub purpose: StudioFilePick,
+    pub default_dir: Option<String>,
+    pub default_name: String,
+    pub save: bool,
+}
 
 #[derive(Default)]
 pub struct StudioState {
@@ -17,6 +37,7 @@ pub struct StudioState {
     pub(super) capabilities: StudioCapabilities,
     pub(super) queue: queue::QueueState,
     pub(super) models: models::ModelsState,
+    pub(super) last_skip_range: Option<SkipRange>,
 }
 
 impl<E: Engine> Controller<E> {
@@ -30,12 +51,23 @@ impl<E: Engine> Controller<E> {
         self
     }
 
-    /// Handles the OS file-save picker reply for Studio Export.
+    /// Handles the OS file-save picker reply for Studio Export (legacy alias).
     pub fn export_picked(&mut self, path: Option<&Path>) -> bool {
         export::picked(self, path)
     }
 
+    /// Handles OS file picker replies for Export and Subtitle views.
+    pub fn studio_file_picked(&mut self, purpose: StudioFilePick, path: Option<&Path>) -> bool {
+        match purpose {
+            StudioFilePick::ExportOutput => export::picked(self, path),
+            other => subtitles::file_picked(self, other, path),
+        }
+    }
+
     pub(super) fn apply_studio(&mut self, command: &Command) -> Option<Option<Effect>> {
+        if let Some(res) = subtitles::apply(self, command) {
+            return Some(res);
+        }
         match command {
             Command::EnterStudio => {
                 self.view.studio.open = true;
@@ -43,6 +75,7 @@ impl<E: Engine> Controller<E> {
                 self.view.menu_open = false;
                 self.view.context_menu = None;
                 overview::sync_overview_skip(self);
+                subtitles::sync_live_cue(self);
                 Some(None)
             }
             Command::ExitStudio => {
@@ -54,6 +87,7 @@ impl<E: Engine> Controller<E> {
                 self.view.studio.workspace = *ws;
                 match ws {
                     StudioWorkspace::Overview => overview::sync_overview_skip(self),
+                    StudioWorkspace::Subtitles => subtitles::on_open(self),
                     StudioWorkspace::Queue if !self.view.studio.queue.loaded => {
                         queue::refresh(self)
                     }
@@ -74,6 +108,44 @@ impl<E: Engine> Controller<E> {
             }
             Command::StudioOverviewDetect => {
                 overview::detect_segments(self);
+                Some(None)
+            }
+            Command::StudioSkipStartChanged(s) => {
+                self.view.studio.overview.skip_start_input = s.clone();
+                Some(None)
+            }
+            Command::StudioSkipEndChanged(s) => {
+                self.view.studio.overview.skip_end_input = s.clone();
+                Some(None)
+            }
+            Command::StudioSkipSetRange {
+                start_text,
+                end_text,
+            } => {
+                self.set_skip_range_text(start_text, end_text);
+                overview::sync_overview_skip(self);
+                Some(None)
+            }
+            Command::StudioSkipSaveInput => {
+                let s = self.view.studio.overview.skip_start_input.clone();
+                let e = self.view.studio.overview.skip_end_input.clone();
+                self.set_skip_range_text(&s, &e);
+                overview::sync_overview_skip(self);
+                Some(None)
+            }
+            Command::StudioSkipPreview => {
+                self.preview_skip();
+                overview::sync_overview_skip(self);
+                Some(None)
+            }
+            Command::StudioSkipJumpStart => {
+                self.jump_skip_edge(false);
+                overview::sync_overview_skip(self);
+                Some(None)
+            }
+            Command::StudioSkipJumpEnd => {
+                self.jump_skip_edge(true);
+                overview::sync_overview_skip(self);
                 Some(None)
             }
             Command::StudioQueueRefresh => {
@@ -134,17 +206,30 @@ impl<E: Engine> Controller<E> {
     }
 
     pub(super) fn poll_studio(&mut self) -> bool {
-        let before_skip = self.view.studio.overview.skip_summary.clone();
+        let before = (
+            self.view.studio.overview.skip_summary.clone(),
+            self.view.studio.overview.skip_clock.clone(),
+            self.view.studio.subtitles.live_cue.clone(),
+        );
         if self.view.studio.open {
             overview::sync_overview_skip(self);
+            subtitles::sync_live_cue(self);
         }
-        let skip_changed = before_skip != self.view.studio.overview.skip_summary;
+        let skip_changed = before
+            != (
+                self.view.studio.overview.skip_summary.clone(),
+                self.view.studio.overview.skip_clock.clone(),
+                self.view.studio.subtitles.live_cue.clone(),
+            );
         let Some(worker) = self.studio.worker.as_mut() else {
             return skip_changed;
         };
         let replies = worker.drain();
         let had_replies = !replies.is_empty();
         for reply in replies {
+            let Some(reply) = subtitles::handle_reply(self, reply) else {
+                continue;
+            };
             match reply {
                 StudioReply::DetectSegments(res) => overview::handle_reply(self, res),
                 StudioReply::JobList(res) => queue::handle_list(self, res),
@@ -154,6 +239,7 @@ impl<E: Engine> Controller<E> {
                 StudioReply::ModelDetail(res) => models::handle_detail(self, res),
                 StudioReply::ProjectSummary(res) => export::handle_summary(self, res),
                 StudioReply::ProjectExported(res) => export::handle_exported(self, res),
+                _ => {}
             }
         }
         let busy = self

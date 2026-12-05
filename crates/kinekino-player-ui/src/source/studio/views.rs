@@ -3,20 +3,42 @@
 use super::{STUDIO_JOB_ROWS, STUDIO_MODEL_FILE_ROWS, STUDIO_MODEL_ROWS};
 
 pub fn overview_workspace() -> String {
-    r#"<section id="studioOverviewPanel" className="aw-workspace" aria-label="구간 감지 개요" hidden={props.noStudioOverview}>
-  <header className="aw-workspace-heading"><h1>AI 제작 · 구간 감지</h1><p>현재 미디어와 로컬 수동 건너뛰기 구간 및 기능 연결 상태를 확인합니다.</p></header>
+    r#"<section id="studioOverviewPanel" className={props.studioOverviewClass} aria-label="구간 감지 개요" aria-hidden={props.noStudioOverview}>
+  <header className="aw-workspace-heading"><h1>AI 제작 · 구간 건너뛰기</h1><p>로컬 파일의 수동 건너뛰기 구간을 편집·미리보기하고 기능 연결 상태를 확인합니다.</p></header>
   <div className="kk-studio-stage">
     <video id="studioVideo" className="kk-studio-video" tabIndex="-1" aria-hidden="true" hidden={props.noStudioOverviewMedia}></video>
     <p className="aw-muted" hidden={!props.noStudioOverviewMedia}>열린 미디어가 없습니다. 시청 화면에서 동영상을 열면 미리보기가 표시됩니다.</p>
   </div>
+  <div className="kk-studio-row">
+    <button id="studioSkipPlayPause" className="aw-button aw-button-compact" disabled={props.studioSkipMediaDisabled} tabIndex={props.studioSkipMediaTab} onClick={() => setstudioSkipPlayPauseCount(p => p + 1)}><span className={props.playIcon} aria-hidden="true"></span>{props.playLabel}</button>
+    <span className="aw-numeric">{props.studioSkipClock}</span>
+    <span className="aw-badge">{props.studioSkipInRangeText}</span>
+    <button id="studioSkipJumpStart" className="aw-button aw-button-compact" disabled={props.studioSkipMediaDisabled} tabIndex={props.studioSkipMediaTab} onClick={() => setstudioSkipJumpStartCount(p => p + 1)}>시작으로</button>
+    <button id="studioSkipJumpEnd" className="aw-button aw-button-compact" disabled={props.studioSkipMediaDisabled} tabIndex={props.studioSkipMediaTab} onClick={() => setstudioSkipJumpEndCount(p => p + 1)}>끝으로</button>
+  </div>
   <div className="aw-two-col">
     <article className="kk-studio-card">
-      <h2>수동 구간 기록</h2>
+      <h2>수동 구간 편집 (로컬 SkipRangeStore)</h2>
       <p id="studioOverviewSkipSummary" className="aw-numeric">{props.studioOverviewSkipSummary}</p>
-      <p className="aw-muted">재생 중 Ctrl+[ / Ctrl+]로 지정한 로컬 구간이 표시됩니다.</p>
+      <div className="kk-studio-row">
+        <label className="kk-studio-field-label" htmlFor="studioSkipStartInput">시작 (m:ss)</label>
+        <input id="studioSkipStartInput" className="aw-text-input" type="text" placeholder="예: 0:32" disabled={props.noStudioOverview} tabIndex={props.studioOverviewTab} value={props.studioSkipStartValue}/>
+        <label className="kk-studio-field-label" htmlFor="studioSkipEndInput">끝 (m:ss)</label>
+        <input id="studioSkipEndInput" className="aw-text-input" type="text" placeholder="예: 1:58" disabled={props.noStudioOverview} tabIndex={props.studioOverviewTab} value={props.studioSkipEndValue}/>
+      </div>
+      <div className="kk-studio-actions">
+        <button id="studioSkipMarkStart" className="aw-button aw-button-compact" disabled={props.studioSkipMediaDisabled} tabIndex={props.studioSkipMediaTab} onClick={() => setstudioSkipMarkStartCount(p => p + 1)}>현재 위치 → 시작</button>
+        <button id="studioSkipMarkEnd" className="aw-button aw-button-compact" disabled={props.studioSkipMediaDisabled} tabIndex={props.studioSkipMediaTab} onClick={() => setstudioSkipMarkEndCount(p => p + 1)}>현재 위치 → 끝</button>
+        <button id="studioSkipSave" className="aw-button aw-button-primary aw-button-compact" disabled={props.studioSkipMediaDisabled} tabIndex={props.studioSkipMediaTab} onClick={() => setstudioSkipSaveCount(p => p + 1)}>입력 구간 저장</button>
+        <button id="studioSkipPreview" className="aw-button aw-button-outline-accent aw-button-compact" disabled={props.studioSkipMediaDisabled} tabIndex={props.studioSkipMediaTab} onClick={() => setstudioSkipPreviewCount(p => p + 1)}>3초 전 미리보기</button>
+        <button id="studioSkipApply" className="aw-button aw-button-compact" disabled={props.studioSkipApplyDisabled} tabIndex={props.studioSkipApplyTab} onClick={() => setstudioSkipApplyCount(p => p + 1)}>지금 건너뛰기</button>
+        <button id="studioSkipClear" className="aw-button aw-button-compact" disabled={props.studioSkipMediaDisabled} tabIndex={props.studioSkipMediaTab} onClick={() => setstudioSkipClearCount(p => p + 1)}>구간 지우기</button>
+      </div>
+      <p id="studioSkipNotice" className="aw-muted" role="status">{props.studioSkipNotice}</p>
     </article>
     <article className="kk-studio-card">
-      <h2>바로 이동</h2>
+      <h2>바로 이동 · 정책 안내</h2>
+      <p className="aw-muted">OP/ED 자동 감지 및 세션 5초 되돌리기는 현재 미지원입니다.</p>
       <div className="kk-studio-actions">
         <button id="studioOverviewGoQueue" className="aw-button aw-button-compact" tabIndex={props.studioOverviewTab} onClick={() => setstudioOverviewGoQueueCount(p => p + 1)}>작업 대기열</button>
         <button id="studioOverviewGoModels" className="aw-button aw-button-compact" tabIndex={props.studioOverviewTab} onClick={() => setstudioOverviewGoModelsCount(p => p + 1)}>모델 관리</button>

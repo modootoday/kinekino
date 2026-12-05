@@ -2,14 +2,26 @@
 use super::worker::{StudioReply, StudioSlot, StudioWorker};
 use crate::controller::{Controller, Engine, Media};
 use crate::session::clock;
+use kinekino_core::playback::SkipRange;
 use kinekino_core::studio::{DetectSegmentsOutcome, StudioError};
 
 pub(super) fn sync_overview_skip<E: Engine>(ctl: &mut Controller<E>) {
-    let summary = if let Some(range) = ctl.skip.range() {
+    let range = ctl.skip.range();
+    if ctl.studio.last_skip_range != range {
+        ctl.studio.last_skip_range = range;
+        if let Some(r) = range {
+            ctl.view.studio.overview.skip_start_input = clock(r.start());
+            ctl.view.studio.overview.skip_end_input = clock(r.end());
+        } else {
+            ctl.view.studio.overview.skip_start_input.clear();
+            ctl.view.studio.overview.skip_end_input.clear();
+        }
+    }
+    let summary = if let Some(r) = range {
         format!(
             "수동 건너뛰기 구간: {} – {}",
-            clock(range.start()),
-            clock(range.end())
+            clock(r.start()),
+            clock(r.end())
         )
     } else if let Some(start) = ctl.skip.open_start() {
         format!("시작 지점 표시됨: {} (Ctrl+]로 끝 지점 지정)", clock(start))
@@ -19,6 +31,17 @@ pub(super) fn sync_overview_skip<E: Engine>(ctl: &mut Controller<E>) {
         "열린 미디어가 없습니다.".into()
     };
     ctl.view.studio.overview.skip_summary = summary;
+    ctl.view.studio.overview.skip_clock = if ctl.view.has_media {
+        format!(
+            "{} / {}",
+            clock(ctl.view.position),
+            clock(ctl.view.duration)
+        )
+    } else {
+        "0:00 / 0:00".into()
+    };
+    ctl.view.studio.overview.skip_in_range = range.is_some_and(|r| r.contains(ctl.view.position));
+    let _ = None::<SkipRange>;
 }
 
 pub(super) fn detect_segments<E: Engine>(ctl: &mut Controller<E>) {

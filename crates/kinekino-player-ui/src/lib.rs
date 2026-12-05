@@ -15,8 +15,8 @@ mod window;
 pub use catalog::{BROWSE_ROWS, Catalog};
 pub use controller::{
     Controller, Effect, Engine, HIDE_AFTER, NOTICE_FOR, RESTORE_HOLD, SEEK_STEP_1, SEEK_STEP_2,
-    SEEK_STEP_3, SEEK_STEP_4, SPEED_MAX, SPEED_MIN, SPEED_STEP, TRANSPORT_HEIGHT_PX, VOLUME_STEP,
-    siblings,
+    SEEK_STEP_3, SEEK_STEP_4, SPEED_MAX, SPEED_MIN, SPEED_STEP, StudioFilePick,
+    TRANSPORT_HEIGHT_PX, VOLUME_STEP, siblings,
 };
 pub use keys::{shortcut, shortcut_event};
 pub use menu::{CONTEXT_MENU_SIZE, ContextPlacement, context_anchor, context_layout};
@@ -24,6 +24,8 @@ pub use session::{Command, Mockup, Session, VIEWPORT, activate, clock, meari_pro
 pub use source::studio::StudioView;
 pub use source::{PRODUCT, PlaylistItem, View};
 pub use styles::prepare as prepare_styles;
-pub use texture::{STUDIO_VIDEO_ID, VIDEO_ID, VideoTexture, active_video_id};
+pub use texture::{
+    STUDIO_SUBTITLES_VIDEO_ID, STUDIO_VIDEO_ID, VIDEO_ID, VideoTexture, active_video_id,
+};
 pub use window::actions::{PortRefusal, WindowOps, perform};
 pub use window::{Options, RendererChoice, RendererReport, Report, run};

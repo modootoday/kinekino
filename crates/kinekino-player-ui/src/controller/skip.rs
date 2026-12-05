@@ -160,9 +160,117 @@ impl<E: Engine> Controller<E> {
 
     /// A short notice, unless an open is showing its own line.
     fn skip_notice(&mut self, message: String) {
+        self.view.studio.overview.skip_notice = message.clone();
         if !self.view.opening {
             self.view.notice = message;
             self.notice_since = Some(Instant::now());
         }
     }
+
+    pub(super) fn set_skip_range_text(&mut self, start_text: &str, end_text: &str) {
+        self.view.studio.overview.skip_start_input = start_text.to_owned();
+        self.view.studio.overview.skip_end_input = end_text.to_owned();
+        if !self.view.has_media {
+            return self.skip_notice("열린 미디어가 없습니다.".into());
+        }
+        let (Some(start), Some(end)) = (parse_clock_secs(start_text), parse_clock_secs(end_text))
+        else {
+            return self.skip_notice(
+                "시간 형식이 올바르지 않습니다 (예: 0:32, 1:58 또는 초 단위).".into(),
+            );
+        };
+        let Some(range) = SkipRange::new(start, end) else {
+            return self.skip_notice(END_BEFORE_START.into());
+        };
+        if self.view.duration > 0.0 && end > self.view.duration {
+            return self.skip_notice("구간 끝은 전체 재생 길이를 넘을 수 없습니다.".into());
+        }
+        let is_local = self
+            .view
+            .current
+            .and_then(|i| self.files.get(i))
+            .is_some_and(|m| matches!(m, Media::Local(_)));
+        if !is_local {
+            return self.skip_notice(
+                "로컬 파일만 수동 건너뛰기 구간을 저장할 수 있습니다 (Unsupported).".into(),
+            );
+        }
+        self.skip.start = None;
+        self.skip.range = Some(range);
+        if let Some(key) = self.skip.key.clone() {
+            self.skip.with(|s| s.put(key.as_str(), range));
+        }
+        let (from, to) = (clock(range.start()), clock(range.end()));
+        self.skip_notice(format!("건너뛸 구간 저장됨: {from}–{to}"));
+        self.refresh_skip_offer();
+    }
+
+    pub(super) fn preview_skip(&mut self) {
+        if !self.view.has_media || self.view.duration <= 0.0 {
+            return self.skip_notice("미리보기를 위해 재생 가능한 미디어가 필요합니다.".into());
+        }
+        let Some(range) = self.skip.range else {
+            return self.skip_notice("먼저 건너뛸 구간을 지정하세요.".into());
+        };
+        let target = (range.start() - 3.0).max(0.0).min(self.view.duration);
+        let r = self
+            .engine
+            .command(&["seek", &format!("{target:.3}"), "absolute"]);
+        if r.is_err() {
+            return self.report(r);
+        }
+        self.view.position = target;
+        self.resume_rewound();
+        self.refresh_skip_offer();
+        self.skip_notice(format!("구간 미리보기: {}부터 재생", clock(target)));
+    }
+
+    pub(super) fn jump_skip_edge(&mut self, to_end: bool) {
+        if !self.view.has_media || self.view.duration <= 0.0 {
+            return self.skip_notice("열린 미디어가 없습니다.".into());
+        }
+        let Some(range) = self.skip.range else {
+            return self.skip_notice("지정된 구간이 없습니다.".into());
+        };
+        let target = if to_end { range.end() } else { range.start() }.min(self.view.duration);
+        let r = self
+            .engine
+            .command(&["seek", &format!("{target:.3}"), "absolute"]);
+        if r.is_err() {
+            return self.report(r);
+        }
+        self.view.position = target;
+        self.resume_rewound();
+        self.refresh_skip_offer();
+    }
+}
+
+pub(super) fn parse_clock_secs(raw: &str) -> Option<f64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = trimmed.split(':').collect();
+    let secs = match parts.as_slice() {
+        [s] => s.parse::<f64>().ok()?,
+        [m, s] => {
+            let mins = m.parse::<u64>().ok()?;
+            let sec = s.parse::<f64>().ok()?;
+            if sec < 0.0 || sec >= 60.0 {
+                return None;
+            }
+            (mins as f64) * 60.0 + sec
+        }
+        [h, m, s] => {
+            let hrs = h.parse::<u64>().ok()?;
+            let mins = m.parse::<u64>().ok()?;
+            let sec = s.parse::<f64>().ok()?;
+            if mins >= 60 || sec < 0.0 || sec >= 60.0 {
+                return None;
+            }
+            (hrs as f64) * 3600.0 + (mins as f64) * 60.0 + sec
+        }
+        _ => return None,
+    };
+    (secs.is_finite() && secs >= 0.0).then_some(secs)
 }

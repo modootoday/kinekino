@@ -108,12 +108,12 @@ fn viewing_and_studio_switch_preserves_media_and_gates_tabindex() {
     assert_eq!(tabindex(&doc, "#studioModelQuery").as_deref(), Some("-1"));
     assert_eq!(tabindex(&doc, "#studioExportPath").as_deref(), Some("-1"));
 
-    // Navigate to placeholder tab (PR 2-2..2-4) -> honest unimplemented notice.
-    activate(&mut doc, "studioNavSUB").unwrap();
+    // Navigate to placeholder tab (PR 2-3..2-4) -> honest unimplemented notice.
+    activate(&mut doc, "studioNavOBJ").unwrap();
     for cmd in session.commands(&doc).unwrap() {
         c.apply(cmd);
     }
-    assert_eq!(c.view.studio.workspace, StudioWorkspace::Subtitles);
+    assert_eq!(c.view.studio.workspace, StudioWorkspace::Subject);
     doc.update_module_props(meari_props(&c.view)).unwrap();
     let placeholder_text = {
         let base = &*doc.renderer.document;
@@ -122,7 +122,7 @@ fn viewing_and_studio_switch_preserves_media_and_gates_tabindex() {
     };
     assert!(
         placeholder_text.contains("준비 중") || placeholder_text.contains("지원 예정"),
-        "PR 2-2..2-4 placeholder must be honest: {placeholder_text}"
+        "PR 2-3..2-4 placeholder must be honest: {placeholder_text}"
     );
 
     // Return to Viewing via #studioNavVIEW -> media state intact.
@@ -137,9 +137,12 @@ fn viewing_and_studio_switch_preserves_media_and_gates_tabindex() {
 
 #[test]
 fn studio_accesskit_focus_valid_across_three_resolutions_and_narrow_drawer() {
+    use kinekino_core::studio::SubtitleTab;
+
     for (w, h) in [(960, 540), (1280, 720), (1920, 1080)] {
         for ws in [
             StudioWorkspace::Overview,
+            StudioWorkspace::Subtitles,
             StudioWorkspace::Queue,
             StudioWorkspace::Models,
             StudioWorkspace::Export,
@@ -153,7 +156,76 @@ fn studio_accesskit_focus_valid_across_three_resolutions_and_narrow_drawer() {
             v.studio.inspector_open = true;
             cycle_focus_at_viewport(&v, w, h, &format!("{ws:?}@{w}x{h}-open"));
         }
+        for sub_tab in SubtitleTab::ALL {
+            let mut v = View::default();
+            v.studio.open = true;
+            v.studio.workspace = StudioWorkspace::Subtitles;
+            v.studio.subtitles.tab = sub_tab;
+            v.studio.inspector_open = false;
+            cycle_focus_at_viewport(&v, w, h, &format!("Sub({sub_tab:?})@{w}x{h}-closed"));
+            v.studio.inspector_open = true;
+            cycle_focus_at_viewport(&v, w, h, &format!("Sub({sub_tab:?})@{w}x{h}-open"));
+        }
     }
+}
+
+#[test]
+fn studio_inactive_inputs_keep_tabindex_minus_one_and_no_display_none_ancestor() {
+    use kinekino_core::studio::SubtitleTab;
+
+    let has_display_none_ancestor = |doc: &InteractiveDocument, sel: &str| -> bool {
+        let base = &*doc.renderer.document;
+        let Some(mut cur) = base.query_selector(sel).ok().flatten() else {
+            return true;
+        };
+        while let Some(node) = base.get_node(cur) {
+            if node
+                .primary_styles()
+                .is_some_and(|s| s.clone_display().is_none())
+            {
+                return true;
+            }
+            match node.parent {
+                Some(p) => cur = p,
+                None => break,
+            }
+        }
+        false
+    };
+
+    let mut v = View::default();
+    v.studio.open = true;
+    v.studio.workspace = StudioWorkspace::Subtitles;
+    v.studio.subtitles.tab = SubtitleTab::Convert;
+    v.studio.inspector_open = false;
+
+    let (_, mut doc) = Session::mount(&v).unwrap();
+    let vp = set_doc_viewport(&mut doc, 960, 540);
+    doc.update_module_props(meari_props(&v)).unwrap();
+    doc.renderer.rasterize(&vp).unwrap();
+
+    // Inactive SEG skip & Speech & Correction inputs must have tabIndex="-1" and NO display:none ancestor.
+    for inactive in [
+        "#studioSkipStartInput",
+        "#studioSkipEndInput",
+        "#studioSpeechTranscriptIn",
+        "#studioSpeechOutPath",
+        "#studioCorrDraftInput",
+        "#studioCorrExportPath",
+    ] {
+        assert_eq!(
+            tabindex(&doc, inactive).as_deref(),
+            Some("-1"),
+            "{inactive} must have tabIndex=-1 when inactive"
+        );
+        assert!(
+            !has_display_none_ancestor(&doc, inactive),
+            "{inactive} must NOT have a display:none ancestor"
+        );
+    }
+    // Active Convert input has tabIndex="0" and no display:none ancestor.
+    assert_eq!(tabindex(&doc, "#studioConvInputPath").as_deref(), Some("0"));
+    assert!(!has_display_none_ancestor(&doc, "#studioConvInputPath"));
 }
 
 #[test]

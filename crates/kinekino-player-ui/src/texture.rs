@@ -26,19 +26,23 @@ impl<E: crate::controller::Engine> VideoSurface for Latched<'_, E> {
 
 /// Element id the player source gives its viewing video box.
 pub const VIDEO_ID: &str = "video";
-/// Element id the Studio source gives its stage video box.
+/// Element id the Studio Overview (`SEG`) source gives its stage video box.
 pub const STUDIO_VIDEO_ID: &str = "studioVideo";
+/// Element id the Studio Subtitles (`SUB`) source gives its stage video box.
+pub const STUDIO_SUBTITLES_VIDEO_ID: &str = "studioSubtitlesVideo";
 
 /// Returns the active video element ID for `view`, or `None` if no video stage is shown.
 pub fn active_video_id(view: &View) -> Option<&'static str> {
+    use kinekino_core::studio::StudioWorkspace;
     if !view.has_media {
         return None;
     }
     if view.studio.open {
-        view.studio
-            .workspace
-            .has_video_stage()
-            .then_some(STUDIO_VIDEO_ID)
+        match view.studio.workspace {
+            StudioWorkspace::Overview => Some(STUDIO_VIDEO_ID),
+            StudioWorkspace::Subtitles => Some(STUDIO_SUBTITLES_VIDEO_ID),
+            _ => None,
+        }
     } else {
         Some(VIDEO_ID)
     }
@@ -48,6 +52,7 @@ pub fn active_video_id(view: &View) -> Option<&'static str> {
 pub struct VideoTexture {
     frame: Option<RgbaFrame>,
     uploads: u64,
+    last_target: Option<String>,
 }
 
 fn missing(id: &str) -> PortError {
@@ -100,7 +105,8 @@ impl VideoTexture {
             .frame
             .as_ref()
             .is_none_or(|f| (f.width, f.height) != (w, h));
-        if !resized && !surface.frame_ready()? {
+        let switched = self.last_target.as_deref() != Some(element_id);
+        if !resized && !switched && !surface.frame_ready()? {
             return Ok(false);
         }
         let mut frame = match self.frame.take() {
@@ -123,6 +129,7 @@ impl VideoTexture {
         node.clear_layout_cache();
         self.frame = Some(frame);
         self.uploads += 1;
+        self.last_target = Some(element_id.to_owned());
         Ok(true)
     }
 

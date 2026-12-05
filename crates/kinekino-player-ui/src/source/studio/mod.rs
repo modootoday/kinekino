@@ -1,7 +1,10 @@
 //! Studio Meari 0.3 view model, button inventory, and TSX/props composition.
 pub mod layout;
 pub mod props;
+pub mod subtitles;
 pub mod views;
+
+pub use subtitles::StudioSubtitlesView;
 
 use kinekino_core::studio::{
     ExportProjectReceipt, JobDetail, JobStatusFilter, JobSummary, ModelDetail, ModelSummary,
@@ -11,6 +14,8 @@ use kinekino_core::studio::{
 pub const STUDIO_JOB_ROWS: usize = 16;
 pub const STUDIO_MODEL_ROWS: usize = 16;
 pub const STUDIO_MODEL_FILE_ROWS: usize = 8;
+pub const STUDIO_CORR_ROWS: usize = 12;
+pub const STUDIO_CORR_ITEMS: usize = 12;
 
 /// Fixed Studio + Viewing-entry buttons watched by `Session::commands`.
 pub const STUDIO_BUTTONS: [&str; 48] = [
@@ -64,9 +69,69 @@ pub const STUDIO_BUTTONS: [&str; 48] = [
     "studioExportRun",
 ];
 
+pub const STUDIO_SUBTITLE_BUTTONS: [&str; 52] = [
+    "studioSkipPlayPause",
+    "studioSkipJumpStart",
+    "studioSkipJumpEnd",
+    "studioSkipMarkStart",
+    "studioSkipMarkEnd",
+    "studioSkipSave",
+    "studioSkipPreview",
+    "studioSkipApply",
+    "studioSkipClear",
+    "studioSubTabSpeech",
+    "studioSubTabOcr",
+    "studioSubTabCorrection",
+    "studioSubTabConvert",
+    "studioSpeechTranscribe",
+    "studioSpeechCycleSub",
+    "studioSpeechSplit",
+    "studioSpeechMerge",
+    "studioSpeechAdd",
+    "studioSpeechDelete",
+    "studioSpeechUndo",
+    "studioSpeechRedo",
+    "studioSpeechBrowseIn",
+    "studioSpeechBrowseOut",
+    "studioSpeechFmtSrt",
+    "studioSpeechFmtVtt",
+    "studioSpeechFmtAss",
+    "studioSpeechAllowLoss",
+    "studioSpeechRun",
+    "studioOcrStart",
+    "studioCorrRefresh",
+    "studioCorrSaveDraft",
+    "studioCorrRevertItem",
+    "studioCorrAccept",
+    "studioCorrBrowseExport",
+    "studioCorrExportSrt",
+    "studioCorrExportVtt",
+    "studioCorrExportAss",
+    "studioCorrAllowLoss",
+    "studioCorrExportRun",
+    "studioConvBrowseIn",
+    "studioConvBrowseOut",
+    "studioConvInSrt",
+    "studioConvInVtt",
+    "studioConvInAss",
+    "studioConvOutSrt",
+    "studioConvOutVtt",
+    "studioConvOutAss",
+    "studioConvSpeakerOmit",
+    "studioConvSpeakerPrefix",
+    "studioConvAllowLoss",
+    "studioConvPreviewBtn",
+    "studioConvRun",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StudioOverviewView {
     pub skip_summary: String,
+    pub skip_start_input: String,
+    pub skip_end_input: String,
+    pub skip_clock: String,
+    pub skip_in_range: bool,
+    pub skip_notice: String,
     pub detect_notice: String,
     pub detect_is_error: bool,
 }
@@ -75,6 +140,11 @@ impl Default for StudioOverviewView {
     fn default() -> Self {
         Self {
             skip_summary: "수동 구간이 지정되지 않았습니다.".into(),
+            skip_start_input: String::new(),
+            skip_end_input: String::new(),
+            skip_clock: "0:00 / 0:00".into(),
+            skip_in_range: false,
+            skip_notice: "시간을 입력하거나 현재 재생 위치로 구간을 지정하세요.".into(),
             detect_notice: "자동 구간 감지는 현재 미지원입니다. 수동 구간 지정을 사용하세요."
                 .into(),
             detect_is_error: false,
@@ -178,6 +248,7 @@ pub struct StudioView {
     pub busy: bool,
     pub capabilities: StudioCapabilities,
     pub overview: StudioOverviewView,
+    pub subtitles: StudioSubtitlesView,
     pub queue: StudioQueueView,
     pub models: StudioModelsView,
     pub export: StudioExportView,
@@ -193,6 +264,7 @@ impl Default for StudioView {
             busy: false,
             capabilities: StudioCapabilities::default(),
             overview: StudioOverviewView::default(),
+            subtitles: StudioSubtitlesView::default(),
             queue: StudioQueueView::default(),
             models: StudioModelsView::default(),
             export: StudioExportView::default(),
@@ -201,12 +273,12 @@ impl Default for StudioView {
 }
 
 pub fn prop_types() -> String {
-    props::prop_types()
+    format!("{}{}", props::prop_types(), subtitles::prop_types())
 }
 
 pub fn state_hooks() -> String {
     let mut s = String::new();
-    for id in STUDIO_BUTTONS {
+    for id in STUDIO_BUTTONS.iter().chain(STUDIO_SUBTITLE_BUTTONS.iter()) {
         s.push_str(&format!(
             "  const [{id}Count, set{id}Count] = useState(0);\n"
         ));
@@ -219,6 +291,16 @@ pub fn state_hooks() -> String {
     for i in 0..STUDIO_MODEL_ROWS {
         s.push_str(&format!(
             "  const [studioModelRow{i}Count, setstudioModelRow{i}Count] = useState(0);\n"
+        ));
+    }
+    for i in 0..STUDIO_CORR_ROWS {
+        s.push_str(&format!(
+            "  const [studioCorrRow{i}Count, setstudioCorrRow{i}Count] = useState(0);\n"
+        ));
+    }
+    for i in 0..STUDIO_CORR_ITEMS {
+        s.push_str(&format!(
+            "  const [studioCorrItem{i}Count, setstudioCorrItem{i}Count] = useState(0);\n"
         ));
     }
     s.push_str("  const [studioModelQueryAt, setstudioModelQueryAt] = useState(\"\");\n");

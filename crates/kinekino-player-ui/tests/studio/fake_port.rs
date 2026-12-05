@@ -17,8 +17,12 @@ pub struct FakeStudioState {
     pub cancel_calls: Vec<(String, u64)>,
     pub retry_calls: Vec<(String, u64)>,
     pub export_calls: Vec<ExportProjectRequest>,
+    pub from_transcript_calls: Vec<TranscriptToSubtitlesRequest>,
+    pub export_subtitles_calls: Vec<ExportAcceptedSubtitlesRequest>,
+    pub proposals: Vec<CorrectionProposalDetail>,
     pub fail_verify: bool,
     pub fail_retry_conflict: bool,
+    pub fail_edit_conflict: bool,
     pub delay_list_jobs_ms: u64,
     pub list_jobs_calls: AtomicUsize,
 }
@@ -72,6 +76,13 @@ impl Default for FakeStudioState {
                 projects_read: true,
                 projects_export: true,
                 segment_detection: false,
+                subtitles_convert: true,
+                subtitles_ass_input: false,
+                subtitles_transcribe: false,
+                subtitles_ocr: false,
+                proposals_read: true,
+                proposals_list: true,
+                proposals_export_subtitles: true,
             },
             jobs: vec![
                 JobDetail {
@@ -184,8 +195,32 @@ impl Default for FakeStudioState {
             cancel_calls: vec![],
             retry_calls: vec![],
             export_calls: vec![],
+            from_transcript_calls: vec![],
+            export_subtitles_calls: vec![],
+            proposals: vec![CorrectionProposalDetail {
+                proposal_id: "corr-fake-1".into(),
+                schema_version: "1".into(),
+                draft_revision: 1,
+                draft_state: "editable".into(),
+                is_cue_source: true,
+                source_id: "src-fake-1".into(),
+                source_revision: 1,
+                source_sha256: "8".repeat(64),
+                generated_raw: "{\"task\":\"correction\",\"edits\":[{\"cue_id\":\"c0\",\"text\":\"테스트 교정\"}]}".into(),
+                import_error: None,
+                items: vec![CorrectionCueItem {
+                    cue_id: "c0".into(),
+                    start_us: Some(1_000_000),
+                    end_us: Some(3_000_000),
+                    source_text: "테스트 원문".into(),
+                    edited_text: "테스트 교정".into(),
+                    is_document_ref: false,
+                }],
+                acceptance: None,
+            }],
             fail_verify: false,
             fail_retry_conflict: false,
+            fail_edit_conflict: false,
             delay_list_jobs_ms: 0,
             list_jobs_calls: AtomicUsize::new(0),
         }
@@ -374,5 +409,170 @@ impl StudioPort for FakeStudioPort {
             collision_policy: "reject".into(),
             overwrite: false,
         })
+    }
+
+    fn preview_subtitle_convert(
+        &self,
+        _req: &ConvertSubtitlesRequest,
+    ) -> Result<ConvertSubtitlesPreview, StudioError> {
+        Ok(ConvertSubtitlesPreview {
+            cue_count: 1,
+            source_preview: "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\an8}Hi".into(),
+            target_preview: "1\n00:00:01,000 --> 00:00:02,000\nHi\n".into(),
+            losses: vec![SubtitleLossItem {
+                code: "markup_removed".into(),
+                message: "Override tags removed".into(),
+            }],
+        })
+    }
+
+    fn convert_subtitles(
+        &self,
+        req: &ConvertSubtitlesRequest,
+    ) -> Result<ConvertSubtitlesReceipt, StudioError> {
+        if !req.allow_loss {
+            return Err(StudioError::needs_input_losses(
+                "Review losses",
+                &[SubtitleLossItem {
+                    code: "markup_removed".into(),
+                    message: "Override tags removed".into(),
+                }],
+            ));
+        }
+        Ok(ConvertSubtitlesReceipt {
+            output_path: req.output_path.clone(),
+            output_format: req.output_format,
+            cue_count: 1,
+            output_bytes: 32,
+            losses: vec![],
+            encoding: "utf-8".into(),
+            overwrite: false,
+        })
+    }
+
+    fn subtitles_from_transcript(
+        &self,
+        req: &TranscriptToSubtitlesRequest,
+    ) -> Result<TranscriptToSubtitlesReceipt, StudioError> {
+        let mut st = self.0.lock().unwrap();
+        st.from_transcript_calls.push(req.clone());
+        Ok(TranscriptToSubtitlesReceipt {
+            output_path: req.output_path.clone(),
+            output_format: req.output_format,
+            cue_count: 1,
+            source_chunks: 1,
+            output_bytes: 28,
+            losses: vec![],
+            encoding: "utf-8".into(),
+            overwrite: false,
+        })
+    }
+
+    fn list_correction_proposals(&self) -> Result<CorrectionProposalList, StudioError> {
+        let st = self.0.lock().unwrap();
+        let rows = st
+            .proposals
+            .iter()
+            .map(|p| CorrectionProposalRow {
+                proposal_id: p.proposal_id.clone(),
+                draft_revision: p.draft_revision,
+                draft_state: p.draft_state.clone(),
+                source_id: p.source_id.clone(),
+                source_revision: p.source_revision,
+                source_sha256: p.source_sha256.clone(),
+                typed_item_count: p.items.len() as u32,
+            })
+            .collect();
+        Ok(CorrectionProposalList {
+            rows,
+            has_next_page: false,
+            next_cursor: None,
+        })
+    }
+
+    fn inspect_proposal(&self, proposal_id: &str) -> Result<CorrectionProposalDetail, StudioError> {
+        self.0
+            .lock()
+            .unwrap()
+            .proposals
+            .iter()
+            .find(|p| p.proposal_id == proposal_id)
+            .cloned()
+            .ok_or_else(|| StudioError::unsupported("missing"))
+    }
+
+    fn edit_proposal_cues(
+        &self,
+        req: &EditProposalCuesRequest,
+    ) -> Result<CorrectionProposalDetail, StudioError> {
+        let mut st = self.0.lock().unwrap();
+        if st.fail_edit_conflict {
+            return Err(StudioError {
+                code: "revision_conflict".into(),
+                message: "Draft revision conflict".into(),
+                remediation: None,
+                retryable: true,
+                details: None,
+            });
+        }
+        let p = st
+            .proposals
+            .iter_mut()
+            .find(|p| p.proposal_id == req.proposal_id)
+            .unwrap();
+        p.draft_revision += 1;
+        p.acceptance = None;
+        for (cue_id, text) in &req.edits {
+            if let Some(item) = p.items.iter_mut().find(|i| i.cue_id == *cue_id) {
+                item.edited_text = text.clone();
+            }
+        }
+        Ok(p.clone())
+    }
+
+    fn accept_proposal(
+        &self,
+        proposal_id: &str,
+        target_source_revision: u64,
+        _expected_revision: u64,
+    ) -> Result<ProposalAcceptanceSummary, StudioError> {
+        let mut st = self.0.lock().unwrap();
+        let p = st
+            .proposals
+            .iter_mut()
+            .find(|p| p.proposal_id == proposal_id)
+            .unwrap();
+        let acc = ProposalAcceptanceSummary {
+            proposal_id: p.proposal_id.clone(),
+            draft_revision: p.draft_revision,
+            source_id: p.source_id.clone(),
+            source_revision: target_source_revision,
+            source_sha256: p.source_sha256.clone(),
+            output_revision: p.draft_revision,
+            automatic_application_enabled: false,
+        };
+        p.acceptance = Some(acc.clone());
+        Ok(acc)
+    }
+
+    fn export_accepted_subtitles(
+        &self,
+        req: &ExportAcceptedSubtitlesRequest,
+    ) -> Result<ExportAcceptedSubtitlesReceipt, StudioError> {
+        let mut st = self.0.lock().unwrap();
+        st.export_subtitles_calls.push(req.clone());
+        Ok(ExportAcceptedSubtitlesReceipt {
+            output_path: req.output_path.clone(),
+            output_format: req.output_format,
+            output_sha256: "6".repeat(64),
+            output_bytes: 42,
+            cue_count: 1,
+            losses: vec![],
+            overwrite: false,
+        })
+    }
+
+    fn read_subtitle_preview(&self, _path: &str, _max_bytes: usize) -> Result<String, StudioError> {
+        Ok(String::new())
     }
 }

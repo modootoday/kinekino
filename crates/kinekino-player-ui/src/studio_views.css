@@ -29,3 +29,9 @@
 .aw-icon-source-link { --aw-icon-source: url("../../../assets/design/icons/source-link.svg"); }
 .aw-icon-undo { --aw-icon-source: url("../../../assets/design/icons/undo.svg"); }
 .aw-icon-eye { --aw-icon-source: url("../../../assets/design/icons/eye.svg"); }
+.aw-icon-microphone { --aw-icon-source: url("../../../assets/design/icons/microphone.svg"); }
+.aw-icon-scan-text { --aw-icon-source: url("../../../assets/design/icons/scan-text.svg"); }
+.aw-icon-text-document { --aw-icon-source: url("../../../assets/design/icons/text-document.svg"); }
+.kk-studio-subslot { position: relative; display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.kk-studio-subpanel { display: flex; flex-direction: column; gap: var(--aw-space-3); min-width: 0; }
+textarea:focus, textarea:focus-visible { outline: var(--aw-border-focus) solid var(--aw-focus); outline-offset: calc(-1 * var(--aw-border-focus)); }

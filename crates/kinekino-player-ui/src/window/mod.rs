@@ -133,7 +133,7 @@ impl<E: Engine> Shared<E> {
             .handle
             .try_reproject(stamp, |doc| -> Result<bool, String> {
                 if let Some(props) = props {
-                    session.sync_export_path(doc, view);
+                    session.sync_studio_inputs(doc, view);
                     doc.update_module_props(props)?;
                 }
                 typing::sync_focus(doc, view, focus);
@@ -347,16 +347,13 @@ impl<E: Engine> App<E> {
                         self.opened();
                     }
                 }
-                Effect::PickExportPath {
-                    default_dir,
-                    default_name,
-                } => {
-                    let picked = crate::window::actions::pick_export_file(
-                        default_dir.as_deref(),
-                        &default_name,
-                    );
+                Effect::PickStudioFile(req) => {
+                    let picked = actions::pick_studio_file(&req);
                     let mut shared = self.shared.borrow_mut();
-                    if shared.controller.export_picked(picked.as_deref()) {
+                    if shared
+                        .controller
+                        .studio_file_picked(req.purpose, picked.as_deref())
+                    {
                         shared.dirty = true;
                     }
                 }
