@@ -86,9 +86,12 @@ impl StudioWorkspace {
             self,
             Self::Overview
                 | Self::Subtitles
+                | Self::Subject
                 | Self::Snapshot
                 | Self::Short
                 | Self::Cards
+                | Self::Asset2d
+                | Self::Projection
                 | Self::Models
                 | Self::Queue
                 | Self::Export

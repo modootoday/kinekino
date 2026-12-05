@@ -93,10 +93,11 @@ impl StudioPort for DefaultOnlyPort {
 }
 
 #[test]
-fn pr2_4_capabilities_and_port_defaults_are_unsupported_and_workspaces_stay_gated() {
-    assert!(!StudioWorkspace::Subject.is_implemented());
-    assert!(!StudioWorkspace::Asset2d.is_implemented());
-    assert!(!StudioWorkspace::Projection.is_implemented());
+fn pr2_4_capabilities_and_port_defaults_are_unsupported_and_workspaces_enabled() {
+    assert!(StudioWorkspace::Subject.is_implemented());
+    assert!(StudioWorkspace::Asset2d.is_implemented());
+    assert!(StudioWorkspace::Projection.is_implemented());
+    assert!(!StudioWorkspace::Download.is_implemented());
 
     let port = DefaultOnlyPort;
     let caps = port.capabilities();
