@@ -3,7 +3,7 @@ use super::{KeyInput, Shared, effective_code, focus_id, focused_id, node_hidden_
 use crate::controller::Engine;
 use crate::session::Command;
 use crate::source::View;
-use kinekino_core::studio::StudioWorkspace;
+use kinekino_core::studio::{StudioWorkspace, SubtitleTab};
 use meari_native::infrastructure::document::InteractiveDocument;
 use winit::keyboard::{KeyCode, ModifiersState};
 
@@ -11,6 +11,7 @@ use winit::keyboard::{KeyCode, ModifiersState};
 pub(super) struct StudioFocusState {
     open: bool,
     workspace: StudioWorkspace,
+    subtitles_tab: SubtitleTab,
     inspector_open: bool,
     prior_viewing: Option<String>,
 }
@@ -46,15 +47,26 @@ pub(super) fn sync_studio_focus(
             }
         }
     } else if st.open
-        && (st.workspace != state.workspace || st.inspector_open != state.inspector_open)
+        && (st.workspace != state.workspace
+            || st.subtitles.tab != state.subtitles_tab
+            || st.inspector_open != state.inspector_open)
         && let Some(fid) = doc.renderer.document.get_focussed_node_id()
         && node_hidden_or_disabled(&doc.renderer.document, fid)
-        && !focus_id(doc, &nav_id(st.workspace))
     {
-        doc.renderer.document.clear_focus();
+        let fallback = if st.workspace == StudioWorkspace::Subtitles
+            && st.subtitles.tab != state.subtitles_tab
+        {
+            format!("studioSubTab{}", st.subtitles.tab.id())
+        } else {
+            nav_id(st.workspace)
+        };
+        if !focus_id(doc, &fallback) && !focus_id(doc, &nav_id(st.workspace)) {
+            doc.renderer.document.clear_focus();
+        }
     }
     state.open = st.open;
     state.workspace = st.workspace;
+    state.subtitles_tab = st.subtitles.tab;
     state.inspector_open = st.inspector_open;
 }
 

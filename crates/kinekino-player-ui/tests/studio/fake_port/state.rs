@@ -1,12 +1,6 @@
-//! Configurable `FakeStudioPort` double for Studio view and worker tests.
+//! Default `FakeStudioState` fixtures for Studio view and worker tests.
 use kinekino_core::studio::*;
-use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
-    time::Duration,
-};
+use std::sync::atomic::AtomicUsize;
 
 pub struct FakeStudioState {
     pub caps: StudioCapabilities,
@@ -17,8 +11,12 @@ pub struct FakeStudioState {
     pub cancel_calls: Vec<(String, u64)>,
     pub retry_calls: Vec<(String, u64)>,
     pub export_calls: Vec<ExportProjectRequest>,
+    pub from_transcript_calls: Vec<TranscriptToSubtitlesRequest>,
+    pub export_subtitles_calls: Vec<ExportAcceptedSubtitlesRequest>,
+    pub proposals: Vec<CorrectionProposalDetail>,
     pub fail_verify: bool,
     pub fail_retry_conflict: bool,
+    pub fail_edit_conflict: bool,
     pub delay_list_jobs_ms: u64,
     pub list_jobs_calls: AtomicUsize,
 }
@@ -72,6 +70,13 @@ impl Default for FakeStudioState {
                 projects_read: true,
                 projects_export: true,
                 segment_detection: false,
+                subtitles_convert: true,
+                subtitles_ass_input: false,
+                subtitles_transcribe: false,
+                subtitles_ocr: false,
+                proposals_read: true,
+                proposals_list: true,
+                proposals_export_subtitles: true,
             },
             jobs: vec![
                 JobDetail {
@@ -184,195 +189,36 @@ impl Default for FakeStudioState {
             cancel_calls: vec![],
             retry_calls: vec![],
             export_calls: vec![],
+            from_transcript_calls: vec![],
+            export_subtitles_calls: vec![],
+            proposals: vec![CorrectionProposalDetail {
+                proposal_id: "corr-fake-1".into(),
+                schema_version: "1".into(),
+                draft_revision: 1,
+                draft_state: "editable".into(),
+                is_cue_source: true,
+                source_id: "src-fake-1".into(),
+                source_revision: 1,
+                source_sha256: "8".repeat(64),
+                generated_raw:
+                    "{\"task\":\"correction\",\"edits\":[{\"cue_id\":\"c0\",\"text\":\"테스트 교정\"}]}"
+                        .into(),
+                import_error: None,
+                items: vec![CorrectionCueItem {
+                    cue_id: "c0".into(),
+                    start_us: Some(1_000_000),
+                    end_us: Some(3_000_000),
+                    source_text: "테스트 원문".into(),
+                    edited_text: "테스트 교정".into(),
+                    is_document_ref: false,
+                }],
+                acceptance: None,
+            }],
             fail_verify: false,
             fail_retry_conflict: false,
+            fail_edit_conflict: false,
             delay_list_jobs_ms: 0,
             list_jobs_calls: AtomicUsize::new(0),
         }
-    }
-}
-
-pub struct FakeStudioPort(pub Arc<Mutex<FakeStudioState>>);
-
-impl StudioPort for FakeStudioPort {
-    fn capabilities(&self) -> StudioCapabilities {
-        self.0.lock().unwrap().caps.clone()
-    }
-    fn detect_segments(
-        &self,
-        _media_path: Option<&str>,
-    ) -> Result<DetectSegmentsOutcome, StudioError> {
-        Err(StudioError {
-            code: "unsupported".into(),
-            message: "Command requires an unavailable application adapter".into(),
-            remediation: None,
-            retryable: false,
-            details: None,
-        })
-    }
-    fn list_jobs(&self, _limit: usize) -> Result<JobListSnapshot, StudioError> {
-        let (delay, call_idx, caps, jobs) = {
-            let st = self.0.lock().unwrap();
-            let idx = st.list_jobs_calls.fetch_add(1, Ordering::SeqCst);
-            (
-                st.delay_list_jobs_ms,
-                idx,
-                st.caps.clone(),
-                st.jobs
-                    .iter()
-                    .map(|j| j.summary.clone())
-                    .collect::<Vec<_>>(),
-            )
-        };
-        if delay > 0 && call_idx == 0 {
-            std::thread::sleep(Duration::from_millis(delay));
-        }
-        Ok(JobListSnapshot {
-            capability_read: caps.jobs_read,
-            capability_exec: caps.jobs_execution,
-            jobs,
-            has_next_page: false,
-        })
-    }
-    fn get_job(&self, job_id: &str) -> Result<JobDetail, StudioError> {
-        self.0
-            .lock()
-            .unwrap()
-            .jobs
-            .iter()
-            .find(|j| j.summary.job_id == job_id)
-            .cloned()
-            .ok_or_else(|| StudioError {
-                code: "not_found".into(),
-                message: "Job not found".into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            })
-    }
-    fn cancel_job(&self, job_id: &str, expected_attempt: u64) -> Result<JobDetail, StudioError> {
-        let mut st = self.0.lock().unwrap();
-        st.cancel_calls.push((job_id.into(), expected_attempt));
-        let j = st
-            .jobs
-            .iter_mut()
-            .find(|j| j.summary.job_id == job_id)
-            .unwrap();
-        j.summary.state_key = "cancelling".into();
-        j.summary.state_label = "취소 중".into();
-        j.summary.cancel_requested = true;
-        Ok(j.clone())
-    }
-    fn retry_job(&self, job_id: &str, expected_revision: u64) -> Result<JobDetail, StudioError> {
-        let mut st = self.0.lock().unwrap();
-        st.retry_calls.push((job_id.into(), expected_revision));
-        if st.fail_retry_conflict {
-            return Err(StudioError {
-                code: "revision_conflict".into(),
-                message: "Job revision changed".into(),
-                remediation: Some("refresh_job".into()),
-                retryable: true,
-                details: None,
-            });
-        }
-        let j = st
-            .jobs
-            .iter_mut()
-            .find(|j| j.summary.job_id == job_id)
-            .unwrap();
-        j.summary.revision += 1;
-        j.summary.attempt += 1;
-        j.summary.state_key = "queued".into();
-        j.summary.state_label = "대기".into();
-        j.failure_message = None;
-        Ok(j.clone())
-    }
-    fn list_models(&self, task: Option<&str>) -> Result<ModelCatalogSnapshot, StudioError> {
-        let st = self.0.lock().unwrap();
-        let mut snap = st.models.clone();
-        if let Some(t) = task {
-            snap.models.retain(|m| m.task == t);
-        }
-        Ok(snap)
-    }
-    fn inspect_model(&self, model_id: &str, revision: &str) -> Result<ModelDetail, StudioError> {
-        self.0
-            .lock()
-            .unwrap()
-            .model_details
-            .iter()
-            .find(|m| m.summary.model_id == model_id && m.summary.revision == revision)
-            .cloned()
-            .ok_or_else(|| StudioError {
-                code: "not_found".into(),
-                message: "Model not found".into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            })
-    }
-    fn verify_model(
-        &self,
-        model_id: &str,
-        revision: &str,
-        _catalog_sha256: &str,
-        _maximum_bytes: u64,
-    ) -> Result<ModelDetail, StudioError> {
-        let mut st = self.0.lock().unwrap();
-        let fail = st.fail_verify;
-        let m = st
-            .model_details
-            .iter_mut()
-            .find(|m| m.summary.model_id == model_id && m.summary.revision == revision)
-            .unwrap();
-        if fail {
-            m.integrity_status = "not_matched".into();
-            m.files[0].state = "hash_mismatch".into();
-            return Err(StudioError {
-                code: "needs_input".into(),
-                message: "Declared model files did not match; review integrity report".into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            });
-        }
-        m.integrity_status = "matched_at_verification".into();
-        m.files[0].state = "matched".into();
-        m.files[0].observed_sha256 = m.files[0].expected_sha256.clone();
-        Ok(m.clone())
-    }
-    fn inspect_project(
-        &self,
-        project_id: &str,
-        _revision: Option<u64>,
-    ) -> Result<ProjectExportSummary, StudioError> {
-        let st = self.0.lock().unwrap();
-        if st.project.project_id != project_id {
-            return Err(StudioError {
-                code: "not_found".into(),
-                message: "Project not found".into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            });
-        }
-        Ok(st.project.clone())
-    }
-    fn export_project(
-        &self,
-        req: &ExportProjectRequest,
-    ) -> Result<ExportProjectReceipt, StudioError> {
-        let mut st = self.0.lock().unwrap();
-        st.export_calls.push(req.clone());
-        Ok(ExportProjectReceipt {
-            project_id: req.project_id.clone(),
-            revision: req.revision,
-            revision_sha256: st.project.revision_sha256.clone(),
-            output_path: req.output_path.clone(),
-            output_sha256: "7".repeat(64),
-            output_bytes: 2048,
-            collision_policy: "reject".into(),
-            overwrite: false,
-        })
     }
 }

@@ -59,10 +59,12 @@ pub(super) fn browse<E: Engine>(ctl: &Controller<E>) -> Effect {
         .then(|| p.file_name().map(|f| f.to_string_lossy().into_owned()))
         .flatten()
         .unwrap_or_else(|| "project-export.json".into());
-    Effect::PickExportPath {
+    Effect::PickStudioFile(super::StudioFilePickRequest {
+        purpose: super::StudioFilePick::ExportOutput,
         default_dir,
         default_name,
-    }
+        save: true,
+    })
 }
 
 pub(super) fn picked<E: Engine>(ctl: &mut Controller<E>, path: Option<&Path>) -> bool {

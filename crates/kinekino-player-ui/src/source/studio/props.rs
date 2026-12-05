@@ -14,7 +14,7 @@ fn t(s: &str) -> Prop {
 
 pub fn prop_types() -> String {
     let mut s = String::from(
-        " studioOpen: boolean; noStudio: boolean; studioRootClass: string; studioLayoutClass: string; studioTab: string; studioContext: string; studioInspectorClass: string; noStudioInspector: boolean; noStudioInspectorClose: boolean; noStudioInspectorToggle: boolean; studioInspectorToggleTab: string; studioInspectorTab: string; studioInspectorTitle: string; studioQueueFooterOpen: boolean; studioQueueFooterSummary: string; studioQueueFooterDetail: string; noStudioOverview: boolean; noStudioOverviewMedia: boolean; noStudioOverviewInspector: boolean; studioOverviewTab: string; studioOverviewInspectorTab: string; studioOverviewSkipSummary: string; studioOverviewNotice: string; studioOverviewCapDetect: string; studioOverviewCapJobs: string; studioOverviewCapModels: string; studioOverviewCapExport: string; noStudioQueue: boolean; noStudioQueueInspector: boolean; studioQueueTab: string; jobFilterAll: boolean; jobFilterRunning: boolean; jobFilterNeedsInput: boolean; jobFilterFailed: boolean; jobFilterCompleted: boolean; studioQueueNoticeClass: string; studioQueueNotice: string; studioQueueEmpty: boolean; jobSelOp: string; jobSelId: string; jobDiagClass: string; jobSelState: string; jobDiagDetail: string; jobSelRevision: string; jobSelAttempt: string; jobSelSrcSha: string; jobSelOutPath: string; jobSelParams: string; jobRetryDisabled: boolean; jobCancelDisabled: boolean; jobRetryTab: string; jobCancelTab: string; jobCapHint: string; studioModelsClass: string; noStudioModels: boolean; noStudioModelsInspector: boolean; studioModelsTab: string; modelTaskAll: boolean; modelTaskAsr: boolean; modelTaskOcr: boolean; modelTaskSubject: boolean; modelTaskDepth: boolean; studioModelsNoticeClass: string; studioModelsNotice: string; modelCatalogSha: string; modelRuntimeAdmitted: string; modelLicensePerm: string; studioModelsEmpty: boolean; modelSelId: string; modelSelRepo: string; modelSelRev: string; modelSelFormat: string; modelSelLicense: string; modelSelIntegrity: string; modelVerifyDisabled: boolean; modelVerifyTab: string; studioExportClass: string; noStudioExport: boolean; noStudioExportInspector: boolean; studioExportTab: string; exportProjTitle: string; exportProjRev: string; exportProjSha: string; exportProjProposals: string; exportHasCollision: boolean; exportCollisionNotice: string; exportStatusClass: string; exportStatusNotice: string; exportReceiptText: string; exportProjId: string; exportPathPreview: string; studioExportPathValue: string; exportRunDisabled: boolean; exportRunTab: string; noStudioPlaceholder: boolean; noStudioPlaceholderInspector: boolean; studioPlaceholderTitle: string;",
+        " studioOpen: boolean; noStudio: boolean; studioRootClass: string; studioLayoutClass: string; studioTab: string; studioContext: string; studioInspectorClass: string; noStudioInspector: boolean; noStudioInspectorClose: boolean; noStudioInspectorToggle: boolean; studioInspectorToggleTab: string; studioInspectorTab: string; studioInspectorTitle: string; studioQueueFooterOpen: boolean; studioQueueFooterSummary: string; studioQueueFooterDetail: string; studioOverviewClass: string; noStudioOverview: boolean; noStudioOverviewMedia: boolean; noStudioOverviewInspector: boolean; studioOverviewTab: string; studioOverviewInspectorTab: string; studioOverviewSkipSummary: string; studioSkipStartValue: string; studioSkipEndValue: string; studioSkipClock: string; studioSkipInRangeText: string; studioSkipNotice: string; studioSkipMediaDisabled: boolean; studioSkipMediaTab: string; studioSkipApplyDisabled: boolean; studioSkipApplyTab: string; studioOverviewNotice: string; studioOverviewCapDetect: string; studioOverviewCapJobs: string; studioOverviewCapModels: string; studioOverviewCapExport: string; noStudioQueue: boolean; noStudioQueueInspector: boolean; studioQueueTab: string; jobFilterAll: boolean; jobFilterRunning: boolean; jobFilterNeedsInput: boolean; jobFilterFailed: boolean; jobFilterCompleted: boolean; studioQueueNoticeClass: string; studioQueueNotice: string; studioQueueEmpty: boolean; jobSelOp: string; jobSelId: string; jobDiagClass: string; jobSelState: string; jobDiagDetail: string; jobSelRevision: string; jobSelAttempt: string; jobSelSrcSha: string; jobSelOutPath: string; jobSelParams: string; jobRetryDisabled: boolean; jobCancelDisabled: boolean; jobRetryTab: string; jobCancelTab: string; jobCapHint: string; studioModelsClass: string; noStudioModels: boolean; noStudioModelsInspector: boolean; studioModelsTab: string; modelTaskAll: boolean; modelTaskAsr: boolean; modelTaskOcr: boolean; modelTaskSubject: boolean; modelTaskDepth: boolean; studioModelsNoticeClass: string; studioModelsNotice: string; modelCatalogSha: string; modelRuntimeAdmitted: string; modelLicensePerm: string; studioModelsEmpty: boolean; modelSelId: string; modelSelRepo: string; modelSelRev: string; modelSelFormat: string; modelSelLicense: string; modelSelIntegrity: string; modelVerifyDisabled: boolean; modelVerifyTab: string; studioExportClass: string; noStudioExport: boolean; noStudioExportInspector: boolean; studioExportTab: string; exportProjTitle: string; exportProjRev: string; exportProjSha: string; exportProjProposals: string; exportHasCollision: boolean; exportCollisionNotice: string; exportStatusClass: string; exportStatusNotice: string; exportReceiptText: string; exportProjId: string; exportPathPreview: string; studioExportPathValue: string; exportRunDisabled: boolean; exportRunTab: string; noStudioPlaceholder: boolean; noStudioPlaceholderInspector: boolean; studioPlaceholderTitle: string;",
     );
     for ws in StudioWorkspace::ALL {
         let wid = ws.id();
@@ -46,10 +46,11 @@ pub fn insert_props(view: &View, out: &mut BTreeMap<String, Prop>) {
     let ws = st.workspace;
     let insp_open = open && st.inspector_open;
     let is_ov = open && ws == StudioWorkspace::Overview;
+    let is_sub = open && ws == StudioWorkspace::Subtitles;
     let is_q = open && ws == StudioWorkspace::Queue;
     let is_m = open && ws == StudioWorkspace::Models;
     let is_ex = open && ws == StudioWorkspace::Export;
-    let is_ph = open && !ws.is_implemented_pr2_1();
+    let is_ph = open && !ws.is_implemented();
 
     out.insert("studioOpen".into(), Prop::Bool(open));
     out.insert("noStudio".into(), Prop::Bool(!open));
@@ -123,6 +124,12 @@ pub fn insert_props(view: &View, out: &mut BTreeMap<String, Prop>) {
         insp_open && ws == StudioWorkspace::Overview,
         out,
     );
+    super::subtitles::insert_props(
+        view,
+        is_sub,
+        insp_open && ws == StudioWorkspace::Subtitles,
+        out,
+    );
     insert_queue(view, is_q, insp_open && ws == StudioWorkspace::Queue, out);
     insert_models(view, is_m, insp_open && ws == StudioWorkspace::Models, out);
     insert_export(view, is_ex, insp_open && ws == StudioWorkspace::Export, out);
@@ -130,7 +137,7 @@ pub fn insert_props(view: &View, out: &mut BTreeMap<String, Prop>) {
     out.insert("noStudioPlaceholder".into(), Prop::Bool(!is_ph));
     out.insert(
         "noStudioPlaceholderInspector".into(),
-        Prop::Bool(!(insp_open && !ws.is_implemented_pr2_1())),
+        Prop::Bool(!(insp_open && !ws.is_implemented())),
     );
     out.insert("studioPlaceholderTitle".into(), t(ws.label()));
 }
@@ -139,6 +146,16 @@ fn insert_overview(view: &View, active: bool, insp_active: bool, out: &mut BTree
     let st = &view.studio;
     let caps = &st.capabilities;
     let yn = |b: bool, label: &'static str| if b { label } else { "미지원 / 미연결" };
+    let media_ok = active && view.has_media;
+    let apply_ok = media_ok && st.overview.skip_in_range;
+    out.insert(
+        "studioOverviewClass".into(),
+        t(if active {
+            "aw-workspace kk-studio-panel"
+        } else {
+            "aw-workspace kk-studio-panel kk-studio-off"
+        }),
+    );
     out.insert("noStudioOverview".into(), Prop::Bool(!active));
     out.insert(
         "noStudioOverviewMedia".into(),
@@ -151,6 +168,25 @@ fn insert_overview(view: &View, active: bool, insp_active: bool, out: &mut BTree
         "studioOverviewSkipSummary".into(),
         t(&st.overview.skip_summary),
     );
+    out.insert(
+        "studioSkipStartValue".into(),
+        t(&st.overview.skip_start_input),
+    );
+    out.insert("studioSkipEndValue".into(), t(&st.overview.skip_end_input));
+    out.insert("studioSkipClock".into(), t(&st.overview.skip_clock));
+    out.insert(
+        "studioSkipInRangeText".into(),
+        t(if st.overview.skip_in_range {
+            "현재 구간 내부 (건너뛰기 활성)"
+        } else {
+            "구간 외부"
+        }),
+    );
+    out.insert("studioSkipNotice".into(), t(&st.overview.skip_notice));
+    out.insert("studioSkipMediaDisabled".into(), Prop::Bool(!media_ok));
+    out.insert("studioSkipMediaTab".into(), tab(media_ok));
+    out.insert("studioSkipApplyDisabled".into(), Prop::Bool(!apply_ok));
+    out.insert("studioSkipApplyTab".into(), tab(apply_ok));
     out.insert("studioOverviewNotice".into(), t(&st.overview.detect_notice));
     out.insert(
         "studioOverviewCapDetect".into(),

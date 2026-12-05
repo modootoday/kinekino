@@ -10,6 +10,7 @@ pub use resume::RESTORE_HOLD;
 pub use subtitles::TRANSPORT_HEIGHT_PX;
 mod skip;
 mod studio;
+pub use studio::{StudioFilePick, StudioFilePickRequest};
 mod subtitles;
 mod tracks;
 pub use crate::port::Engine;
@@ -57,10 +58,7 @@ pub enum Effect {
     Maximize(bool),
     Fullscreen(bool),
     PickFile,
-    PickExportPath {
-        default_dir: Option<String>,
-        default_name: String,
-    },
+    PickStudioFile(StudioFilePickRequest),
     Close,
 }
 

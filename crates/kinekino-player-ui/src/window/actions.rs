@@ -234,18 +234,31 @@ pub(crate) fn pick_video() -> (Option<std::path::PathBuf>, std::time::Duration) 
     (picked, started.elapsed())
 }
 
-/// Shows a save-file dialog for Studio project export (create-only target path).
-pub(crate) fn pick_export_file(
-    default_dir: Option<&str>,
-    default_name: &str,
+/// Shows a save/open file dialog for Studio Export and Subtitle views.
+pub(crate) fn pick_studio_file(
+    req: &crate::controller::StudioFilePickRequest,
 ) -> Option<std::path::PathBuf> {
-    let mut dialog = rfd::FileDialog::new()
-        .add_filter("kinekino 프로젝트 내보내기", &["json"])
-        .set_file_name(default_name);
-    if let Some(dir) = default_dir.filter(|d| !d.is_empty()) {
+    use crate::controller::StudioFilePick;
+    let (label, exts): (&str, &[&str]) = match req.purpose {
+        StudioFilePick::ExportOutput => ("kinekino 프로젝트 내보내기", &["json"]),
+        StudioFilePick::SpeechTranscriptIn => ("트랜스크립트 JSON", &["json"]),
+        StudioFilePick::SpeechSubtitleOut
+        | StudioFilePick::CorrectionExportOut
+        | StudioFilePick::ConvertInput
+        | StudioFilePick::ConvertOutput => ("자막 파일", &["srt", "vtt", "ass"]),
+    };
+    let mut dialog = rfd::FileDialog::new().add_filter(label, exts);
+    if !req.default_name.is_empty() {
+        dialog = dialog.set_file_name(&req.default_name);
+    }
+    if let Some(dir) = req.default_dir.as_deref().filter(|d| !d.is_empty()) {
         dialog = dialog.set_directory(dir);
     }
-    dialog.save_file()
+    if req.save {
+        dialog.save_file()
+    } else {
+        dialog.pick_file()
+    }
 }
 
 pub(super) fn capture_png(

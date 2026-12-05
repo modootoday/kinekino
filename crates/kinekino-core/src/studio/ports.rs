@@ -1,5 +1,6 @@
 //! OS-neutral Studio SDK/Jobs port (`Class::Contract`).
 use super::dto::*;
+use super::subtitles_dto::*;
 
 /// Consumed by `kinekino-player-ui` (`Class::Adapter`) and composed in `kinekino-app`.
 pub trait StudioPort: Send + Sync {
@@ -34,4 +35,44 @@ pub trait StudioPort: Send + Sync {
         &self,
         req: &ExportProjectRequest,
     ) -> Result<ExportProjectReceipt, StudioError>;
+
+    fn preview_subtitle_convert(
+        &self,
+        req: &ConvertSubtitlesRequest,
+    ) -> Result<ConvertSubtitlesPreview, StudioError>;
+    fn convert_subtitles(
+        &self,
+        req: &ConvertSubtitlesRequest,
+    ) -> Result<ConvertSubtitlesReceipt, StudioError>;
+    fn subtitles_from_transcript(
+        &self,
+        req: &TranscriptToSubtitlesRequest,
+    ) -> Result<TranscriptToSubtitlesReceipt, StudioError>;
+    fn list_correction_proposals(&self) -> Result<CorrectionProposalList, StudioError>;
+    fn inspect_proposal(&self, proposal_id: &str) -> Result<CorrectionProposalDetail, StudioError>;
+    fn edit_proposal_cues(
+        &self,
+        req: &EditProposalCuesRequest,
+    ) -> Result<CorrectionProposalDetail, StudioError>;
+    fn accept_proposal(
+        &self,
+        proposal_id: &str,
+        target_source_revision: u64,
+        expected_revision: u64,
+    ) -> Result<ProposalAcceptanceSummary, StudioError>;
+    fn export_accepted_subtitles(
+        &self,
+        req: &ExportAcceptedSubtitlesRequest,
+    ) -> Result<ExportAcceptedSubtitlesReceipt, StudioError>;
+    fn read_subtitle_preview(&self, path: &str, max_bytes: usize) -> Result<String, StudioError>;
+    fn transcribe_subtitles(&self, _media_path: Option<&str>) -> Result<(), StudioError> {
+        Err(StudioError::unsupported(
+            "음성 인식(ASR)은 현재 미지원입니다 (subtitles.transcribe: unsupported).",
+        ))
+    }
+    fn run_ocr(&self, _media_path: Option<&str>) -> Result<(), StudioError> {
+        Err(StudioError::unsupported(
+            "화면 OCR은 현재 미지원입니다 (subtitles.ocr: unsupported).",
+        ))
+    }
 }

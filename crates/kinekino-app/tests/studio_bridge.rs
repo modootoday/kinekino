@@ -258,3 +258,329 @@ fn studio_bridge_reads_temp_roots_verifies_models_and_exports_project() {
     assert!(!receipt.overwrite);
     assert!(out_path.is_file());
 }
+
+#[test]
+fn studio_bridge_wires_subtitles_convert_from_transcript_correction_and_unsupported() {
+    use kinekino_core::studio::{
+        ConvertSubtitlesRequest, EditProposalCuesRequest, ExportAcceptedSubtitlesRequest,
+        SpeakerPolicyKind, SubtitleFormatKind, TranscriptToSubtitlesRequest,
+    };
+
+    let prop_root = TempDir::new("bridge-props");
+    let work_dir = TempDir::new("bridge-sub-work");
+    let src_text = "테스트 원문";
+    let created = kinekino_host::execute_with_args(
+        &[
+            "--proposal-root".into(),
+            prop_root.path().to_string_lossy().into_owned(),
+        ],
+        json!({
+            "context": { "request_id": "seed-prop", "api_version": "1" },
+            "command": "proposals.create",
+            "payload": {
+                "proposal_id": "prop-bridge-1",
+                "source": {
+                    "source_id": "src-b1",
+                    "source_revision": "1",
+                    "source_sha256": sha256_hex(src_text.as_bytes()),
+                    "cues": [{ "cue_id": "c0", "text": src_text, "start_us": "1000000", "end_us": "2500000" }]
+                },
+                "generated": {
+                    "task": "correction",
+                    "raw_text": json!({ "task": "correction", "edits": [{ "cue_id": "c0", "text": "교정안" }] }).to_string()
+                }
+            }
+        }),
+    );
+    assert_eq!(created["ok"], true, "{created}");
+
+    let no_prop_bridge = StudioBridge::new(StudioRoots::default());
+    let caps_no_prop = no_prop_bridge.capabilities();
+    assert!(caps_no_prop.subtitles_convert);
+    assert!(!caps_no_prop.subtitles_transcribe);
+    assert!(!caps_no_prop.subtitles_ocr);
+    assert!(!caps_no_prop.proposals_read);
+    assert_eq!(
+        no_prop_bridge.list_correction_proposals().unwrap_err().code,
+        "unsupported"
+    );
+
+    let bridge = StudioBridge::new(StudioRoots {
+        proposal_root: Some(prop_root.path().to_path_buf()),
+        ..Default::default()
+    });
+    let caps = bridge.capabilities();
+    assert!(caps.proposals_read);
+    assert!(caps.proposals_list);
+    assert!(caps.proposals_export_subtitles);
+
+    // Dry-run convert preview + real convert.
+    let ass_in = work_dir.path().join("in.ass");
+    let srt_out = work_dir.path().join("out.srt");
+    fs::write(
+        &ass_in,
+        "[Script Info]\nTitle: A\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Default,Arial,20\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\an8}Hi\n",
+    )
+    .unwrap();
+    let prev = bridge
+        .preview_subtitle_convert(&ConvertSubtitlesRequest {
+            input_path: ass_in.to_string_lossy().into_owned(),
+            output_path: srt_out.to_string_lossy().into_owned(),
+            input_format: SubtitleFormatKind::Ass,
+            output_format: SubtitleFormatKind::Srt,
+            speaker_policy: SpeakerPolicyKind::Omit,
+            allow_loss: false,
+            range_in_us: None,
+            range_out_us: None,
+        })
+        .unwrap();
+    assert!(!srt_out.exists());
+    assert!(!prev.losses.is_empty());
+
+    let needs = bridge
+        .convert_subtitles(&ConvertSubtitlesRequest {
+            input_path: ass_in.to_string_lossy().into_owned(),
+            output_path: srt_out.to_string_lossy().into_owned(),
+            input_format: SubtitleFormatKind::Ass,
+            output_format: SubtitleFormatKind::Srt,
+            speaker_policy: SpeakerPolicyKind::Omit,
+            allow_loss: false,
+            range_in_us: None,
+            range_out_us: None,
+        })
+        .unwrap_err();
+    assert_eq!(needs.code, "needs_input");
+
+    let conv_ok = bridge
+        .convert_subtitles(&ConvertSubtitlesRequest {
+            input_path: ass_in.to_string_lossy().into_owned(),
+            output_path: srt_out.to_string_lossy().into_owned(),
+            input_format: SubtitleFormatKind::Ass,
+            output_format: SubtitleFormatKind::Srt,
+            speaker_policy: SpeakerPolicyKind::Omit,
+            allow_loss: true,
+            range_in_us: None,
+            range_out_us: None,
+        })
+        .unwrap();
+    assert_eq!(conv_ok.cue_count, 1);
+    assert!(!conv_ok.overwrite);
+
+    // from_transcript
+    let tr_in = work_dir.path().join("tr.json");
+    let tr_out = work_dir.path().join("tr.vtt");
+    fs::write(
+        &tr_in,
+        r#"{"chunks":[{"start":0.0,"end":1.0,"text":"안녕"}]}"#,
+    )
+    .unwrap();
+    let tr_res = bridge
+        .subtitles_from_transcript(&TranscriptToSubtitlesRequest {
+            input_path: tr_in.to_string_lossy().into_owned(),
+            output_path: tr_out.to_string_lossy().into_owned(),
+            output_format: SubtitleFormatKind::Vtt,
+            max_chars: 42,
+            max_secs: 6.0,
+            min_secs: 0.7,
+            max_gap_secs: 0.8,
+            allow_loss: false,
+        })
+        .unwrap();
+    assert_eq!(tr_res.cue_count, 1);
+    assert!(tr_out.is_file());
+
+    // Correction lifecycle via StudioPort.
+    let list = bridge.list_correction_proposals().unwrap();
+    assert_eq!(list.rows.len(), 1);
+    let detail = bridge.inspect_proposal("prop-bridge-1").unwrap();
+    assert!(detail.acceptance.is_none());
+    let updated = bridge
+        .edit_proposal_cues(&EditProposalCuesRequest {
+            proposal_id: "prop-bridge-1".into(),
+            expected_revision: 1,
+            is_cue_source: true,
+            edits: vec![("c0".into(), "수정됨".into())],
+        })
+        .unwrap();
+    assert_eq!(updated.draft_revision, 2);
+    let receipt = bridge.accept_proposal("prop-bridge-1", 1, 2).unwrap();
+    assert!(!receipt.automatic_application_enabled);
+    let exported = bridge
+        .export_accepted_subtitles(&ExportAcceptedSubtitlesRequest {
+            proposal_id: "prop-bridge-1".into(),
+            draft_revision: receipt.draft_revision,
+            source_id: receipt.source_id,
+            source_revision: receipt.source_revision,
+            source_sha256: receipt.source_sha256,
+            output_revision: receipt.output_revision,
+            output_path: work_dir
+                .path()
+                .join("corr.srt")
+                .to_string_lossy()
+                .into_owned(),
+            output_format: SubtitleFormatKind::Srt,
+            allow_loss: false,
+        })
+        .unwrap();
+    assert!(!exported.overwrite);
+    assert_eq!(exported.cue_count, 1);
+}
+
+#[test]
+fn studio_bridge_correction_controller_accept_export_losses_and_revert_all() {
+    use kinekino_core::playback::{FakeSurface, RgbaFrame, VideoSurface};
+    use kinekino_core::port::error::PortResult;
+    use kinekino_core::studio::{StudioWorkspace, SubtitleTab};
+    use kinekino_player_ui::{Command, Controller, Engine, StudioView, meari_props};
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct NoopEngine(FakeSurface);
+    impl VideoSurface for NoopEngine {
+        fn frame_ready(&mut self) -> PortResult<bool> {
+            self.0.frame_ready()
+        }
+        fn render(&mut self, frame: &mut RgbaFrame) -> PortResult<()> {
+            self.0.render(frame)
+        }
+    }
+    impl Engine for NoopEngine {
+        fn begin_load(&mut self, _: &str, _: f64) -> PortResult<()> {
+            Ok(())
+        }
+        fn load_ready(&mut self) -> PortResult<bool> {
+            Ok(true)
+        }
+        fn command(&mut self, _: &[&str]) -> PortResult<()> {
+            Ok(())
+        }
+        fn property(&mut self, _: &str) -> Option<f64> {
+            None
+        }
+    }
+    fn settle(c: &mut Controller<NoopEngine>) {
+        for _ in 0..80 {
+            c.poll();
+            if !c.view.studio.busy {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let _ = std::mem::size_of::<StudioView>();
+
+    let prop_root = TempDir::new("bridge-corr-e2e");
+    let work_dir = TempDir::new("bridge-corr-e2e-out");
+    let src_text = "테스트 원문";
+    let created = kinekino_host::execute_with_args(
+        &[
+            "--proposal-root".into(),
+            prop_root.path().to_string_lossy().into_owned(),
+        ],
+        json!({
+            "context": { "request_id": "seed-e2e", "api_version": "1" },
+            "command": "proposals.create",
+            "payload": {
+                "proposal_id": "prop-e2e-1",
+                "source": {
+                    "source_id": "src-e2e",
+                    "source_revision": "1",
+                    "source_sha256": sha256_hex(src_text.as_bytes()),
+                    "cues": [{ "cue_id": "c0", "text": src_text, "start_us": "1000500", "end_us": "2500000" }]
+                },
+                "generated": {
+                    "task": "correction",
+                    "raw_text": json!({ "task": "correction", "edits": [{ "cue_id": "c0", "text": "교정안" }] }).to_string()
+                }
+            }
+        }),
+    );
+    assert_eq!(created["ok"], true, "{created}");
+
+    let bridge = StudioBridge::new(StudioRoots {
+        proposal_root: Some(prop_root.path().to_path_buf()),
+        ..Default::default()
+    });
+    let mut c = Controller::new(NoopEngine::default()).with_studio(Box::new(bridge));
+    c.apply(Command::EnterStudio);
+    c.apply(Command::StudioNav(StudioWorkspace::Subtitles));
+    c.apply(Command::StudioSubTab(SubtitleTab::Correction));
+    settle(&mut c);
+
+    // Bug 1: accept bumps draft_revision so subsequent save does not hit revision_conflict.
+    c.apply(Command::StudioCorrAccept);
+    settle(&mut c);
+    fn corr(ctl: &Controller<NoopEngine>) -> &StudioView {
+        &ctl.view.studio
+    }
+    assert_eq!(
+        corr(&c)
+            .subtitles
+            .correction
+            .detail
+            .as_ref()
+            .unwrap()
+            .draft_revision,
+        2
+    );
+    c.apply(Command::StudioCorrDraftChanged("수락 후 편집".into()));
+    c.apply(Command::StudioCorrSaveDraft);
+    settle(&mut c);
+    assert!(
+        !corr(&c)
+            .subtitles
+            .correction
+            .notice
+            .contains("revision_conflict"),
+        "post-accept save failed: {}",
+        corr(&c).subtitles.correction.notice
+    );
+
+    // Bug 3: revert all cues to source_text and save succeeds against real ProposalPayload::validate.
+    c.apply(Command::StudioCorrRevertItem);
+    c.apply(Command::StudioCorrSaveDraft);
+    settle(&mut c);
+    assert!(
+        !corr(&c)
+            .subtitles
+            .correction
+            .notice
+            .contains("invalid_argument"),
+        "revert-all save failed: {}",
+        corr(&c).subtitles.correction.notice
+    );
+    assert_eq!(
+        corr(&c).subtitles.correction.detail.as_ref().unwrap().items[0].edited_text,
+        src_text
+    );
+
+    // Bug 2: accept and export sub-ms cue to SRT without allow_loss -> needs_input losses bound in props.
+    c.apply(Command::StudioCorrAccept);
+    settle(&mut c);
+    let srt_out = work_dir.path().join("e2e-loss.srt");
+    c.apply(Command::StudioCorrExportPathChanged(
+        srt_out.to_string_lossy().into_owned(),
+    ));
+    c.apply(Command::StudioCorrExportRun);
+    settle(&mut c);
+    assert!(
+        c.view
+            .studio
+            .subtitles
+            .correction
+            .export_losses
+            .iter()
+            .any(|l| l.code == "timestamp_precision_reduced")
+    );
+    let props = meari_props(&c.view);
+    assert!(
+        format!("{:?}", props.get("noCorrExportLosses")).contains("Bool(false)"),
+        "expected noCorrExportLosses=Bool(false), got {:?}",
+        props.get("noCorrExportLosses")
+    );
+    let loss_prop = format!("{:?}", props.get("corrExportLosses"));
+    assert!(
+        loss_prop.contains("timestamp_precision_reduced"),
+        "expected corrExportLosses to contain timestamp_precision_reduced, got {loss_prop}"
+    );
+}

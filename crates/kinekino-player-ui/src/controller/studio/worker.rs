@@ -14,6 +14,15 @@ pub enum StudioSlot {
     ModelsDetail,
     ExportInspect,
     ExportRun,
+    SubtitlesTranscribe,
+    SubtitlesFromTranscript,
+    SubtitlesOcrModels,
+    CorrList,
+    CorrInspect,
+    CorrMutate,
+    CorrExport,
+    ConvPreview,
+    ConvRun,
 }
 
 pub enum StudioReply {
@@ -25,6 +34,15 @@ pub enum StudioReply {
     ModelDetail(Result<ModelDetail, StudioError>),
     ProjectSummary(Result<ProjectExportSummary, StudioError>),
     ProjectExported(Result<ExportProjectReceipt, StudioError>),
+    Transcribe(Result<(), StudioError>),
+    FromTranscript(Result<TranscriptToSubtitlesReceipt, StudioError>),
+    OcrModels(Result<ModelCatalogSnapshot, StudioError>),
+    CorrList(Result<CorrectionProposalList, StudioError>),
+    CorrDetail(Result<CorrectionProposalDetail, StudioError>),
+    CorrAccepted(Result<ProposalAcceptanceSummary, StudioError>),
+    CorrExported(Result<ExportAcceptedSubtitlesReceipt, StudioError>),
+    ConvPreview(Result<ConvertSubtitlesPreview, StudioError>),
+    ConvReceipt(Result<ConvertSubtitlesReceipt, StudioError>),
 }
 
 enum WorkerOutcome {
@@ -128,6 +146,14 @@ impl StudioWorker {
             StudioSlot::ModelsDetail => StudioReply::ModelDetail(Err(err)),
             StudioSlot::ExportInspect => StudioReply::ProjectSummary(Err(err)),
             StudioSlot::ExportRun => StudioReply::ProjectExported(Err(err)),
+            StudioSlot::SubtitlesTranscribe => StudioReply::Transcribe(Err(err)),
+            StudioSlot::SubtitlesFromTranscript => StudioReply::FromTranscript(Err(err)),
+            StudioSlot::SubtitlesOcrModels => StudioReply::OcrModels(Err(err)),
+            StudioSlot::CorrList => StudioReply::CorrList(Err(err)),
+            StudioSlot::CorrInspect | StudioSlot::CorrMutate => StudioReply::CorrDetail(Err(err)),
+            StudioSlot::CorrExport => StudioReply::CorrExported(Err(err)),
+            StudioSlot::ConvPreview => StudioReply::ConvPreview(Err(err)),
+            StudioSlot::ConvRun => StudioReply::ConvReceipt(Err(err)),
         }
     }
 
@@ -216,6 +242,60 @@ mod tests {
             &self,
             _req: &ExportProjectRequest,
         ) -> Result<ExportProjectReceipt, StudioError> {
+            panic!("boom");
+        }
+        fn preview_subtitle_convert(
+            &self,
+            _req: &ConvertSubtitlesRequest,
+        ) -> Result<ConvertSubtitlesPreview, StudioError> {
+            panic!("boom");
+        }
+        fn convert_subtitles(
+            &self,
+            _req: &ConvertSubtitlesRequest,
+        ) -> Result<ConvertSubtitlesReceipt, StudioError> {
+            panic!("boom");
+        }
+        fn subtitles_from_transcript(
+            &self,
+            _req: &TranscriptToSubtitlesRequest,
+        ) -> Result<TranscriptToSubtitlesReceipt, StudioError> {
+            panic!("boom");
+        }
+        fn list_correction_proposals(&self) -> Result<CorrectionProposalList, StudioError> {
+            panic!("boom");
+        }
+        fn inspect_proposal(
+            &self,
+            _proposal_id: &str,
+        ) -> Result<CorrectionProposalDetail, StudioError> {
+            panic!("boom");
+        }
+        fn edit_proposal_cues(
+            &self,
+            _req: &EditProposalCuesRequest,
+        ) -> Result<CorrectionProposalDetail, StudioError> {
+            panic!("boom");
+        }
+        fn accept_proposal(
+            &self,
+            _proposal_id: &str,
+            _target_source_revision: u64,
+            _expected_revision: u64,
+        ) -> Result<ProposalAcceptanceSummary, StudioError> {
+            panic!("boom");
+        }
+        fn export_accepted_subtitles(
+            &self,
+            _req: &ExportAcceptedSubtitlesRequest,
+        ) -> Result<ExportAcceptedSubtitlesReceipt, StudioError> {
+            panic!("boom");
+        }
+        fn read_subtitle_preview(
+            &self,
+            _path: &str,
+            _max_bytes: usize,
+        ) -> Result<String, StudioError> {
             panic!("boom");
         }
     }

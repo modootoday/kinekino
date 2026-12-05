@@ -32,4 +32,7 @@ pub mod fixtures;
 pub mod player_gui;
 mod studio;
 pub use runner::{adblock, execute_value, run};
-pub use studio::execute_with_args;
+pub use studio::{
+    SubtitleConvertLoss, SubtitleConvertPreview, execute_with_args, preview_subtitle_convert,
+    read_subtitle_preview,
+};
