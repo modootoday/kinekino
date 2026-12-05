@@ -6,3 +6,4 @@ pub mod playback;
 pub mod port;
 pub mod product;
 pub mod source;
+pub mod studio;
