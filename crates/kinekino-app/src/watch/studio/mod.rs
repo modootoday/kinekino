@@ -3,6 +3,7 @@ mod cards;
 mod catalog;
 mod frame;
 mod mappers;
+mod production;
 mod short;
 mod subtitles;
 
@@ -20,12 +21,23 @@ pub struct StudioRoots {
     pub proposal_root: Option<PathBuf>,
     pub clip_project_root: Option<PathBuf>,
     pub card_project_root: Option<PathBuf>,
+    pub asset_project_root: Option<PathBuf>,
+    pub asset_build_config: Option<PathBuf>,
+    pub asset_build_config_sha256: Option<String>,
+    pub mock_inference: bool,
     pub job_endpoint: Option<String>,
 }
 
 impl StudioRoots {
     pub fn from_env(env: &Env) -> Self {
         let dir = |key: &str| env.get(key).map(PathBuf::from).filter(|p| p.is_dir());
+        let file = |key: &str| env.get(key).map(PathBuf::from).filter(|p| p.is_file());
+        let non_empty = |key: &str| {
+            env.get(key)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
         Self {
             model_root: dir("KINEKINO_MODEL_ROOT"),
             job_root: dir("KINEKINO_JOB_ROOT"),
@@ -33,11 +45,13 @@ impl StudioRoots {
             proposal_root: dir("KINEKINO_PROPOSAL_ROOT"),
             clip_project_root: dir("KINEKINO_CLIP_PROJECT_ROOT"),
             card_project_root: dir("KINEKINO_CARD_PROJECT_ROOT"),
-            job_endpoint: env
-                .get("KINEKINO_JOB_ENDPOINT")
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned),
+            asset_project_root: dir("KINEKINO_ASSET_PROJECT_ROOT"),
+            asset_build_config: file("KINEKINO_ASSET_BUILD_CONFIG"),
+            asset_build_config_sha256: non_empty("KINEKINO_ASSET_BUILD_CONFIG_SHA256"),
+            mock_inference: env
+                .get("KINEKINO_MOCK_INFERENCE")
+                .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes")),
+            job_endpoint: non_empty("KINEKINO_JOB_ENDPOINT"),
         }
     }
 
@@ -55,6 +69,18 @@ impl StudioRoots {
         push("--proposal-root", &self.proposal_root);
         push("--clip-project-root", &self.clip_project_root);
         push("--card-project-root", &self.card_project_root);
+        push("--asset-project-root", &self.asset_project_root);
+        if let Some(cfg) = &self.asset_build_config {
+            args.push("--asset-build-config".into());
+            args.push(cfg.to_string_lossy().into_owned());
+        }
+        if let Some(sha) = &self.asset_build_config_sha256 {
+            args.push("--asset-build-config-sha256".into());
+            args.push(sha.clone());
+        }
+        if self.mock_inference {
+            args.push("--mock-inference".into());
+        }
         args
     }
 }
@@ -62,6 +88,7 @@ impl StudioRoots {
 pub struct StudioBridge {
     args: Vec<String>,
     job_endpoint: Option<String>,
+    mock_inference: bool,
     seq: AtomicU64,
 }
 
@@ -70,6 +97,7 @@ impl StudioBridge {
         Self {
             args: roots.to_args(),
             job_endpoint: roots.job_endpoint,
+            mock_inference: roots.mock_inference,
             seq: AtomicU64::new(1),
         }
     }
@@ -232,6 +260,24 @@ impl StudioPort for StudioBridge {
             card_review_png: cmd_supported(&data, "production.export_card_review_png"),
             export_cards_job: jobs_exec && has_job_op(jobs_src, "production.export_cards"),
             highlight_recommend: false,
+            subject_segmentation: data["subject_segmentation"]["available"]
+                .as_bool()
+                .unwrap_or(false),
+            subject_mask_refine: true,
+            asset_projects: data["asset_projects"]["backend_available"]
+                .as_bool()
+                .unwrap_or(false),
+            asset_build_direct: data["asset_build"]["available"].as_bool().unwrap_or(false),
+            asset_build_job: jobs_exec && has_job_op(jobs_src, "production.build_assets"),
+            asset2d_preview: true,
+            projection_packaging: data["projection_packaging"]["available"]
+                .as_bool()
+                .unwrap_or(false),
+            projection_mock_depth: self.mock_inference
+                && data["projection_packaging"]["available"]
+                    .as_bool()
+                    .unwrap_or(false),
+            projection_full_3d_research: false,
         }
     }
 
@@ -475,5 +521,69 @@ impl StudioPort for StudioBridge {
 
     fn submit_export_cards(&self, req: &ExportCardsJobRequest) -> Result<JobDetail, StudioError> {
         cards::submit_export_cards(self, req)
+    }
+
+    fn segment_subject(
+        &self,
+        req: &SegmentSubjectRequestDto,
+    ) -> Result<SegmentSubjectReceiptDto, StudioError> {
+        production::subject::segment_subject(self, req)
+    }
+
+    fn refine_subject_mask(
+        &self,
+        req: &RefineSubjectMaskRequest,
+    ) -> Result<SubjectMaskPreviewReceipt, StudioError> {
+        production::subject::refine_subject_mask(req)
+    }
+
+    fn preview_asset2d(
+        &self,
+        req: &PreviewAsset2dRequest,
+    ) -> Result<PreviewAsset2dReceipt, StudioError> {
+        production::asset2d::preview_asset2d(req)
+    }
+
+    fn inspect_asset_project(
+        &self,
+        document_id: &str,
+        revision: Option<u64>,
+    ) -> Result<AssetProjectSummary, StudioError> {
+        production::asset2d::inspect_asset_project(self, document_id, revision)
+    }
+
+    fn save_asset_project(
+        &self,
+        req: &SaveAssetProjectRequest,
+    ) -> Result<AssetProjectSummary, StudioError> {
+        production::asset2d::save_asset_project(self, req)
+    }
+
+    fn build_assets_direct(
+        &self,
+        req: &BuildAssetsRequestDto,
+    ) -> Result<BuildAssetsReceiptDto, StudioError> {
+        production::asset2d::build_assets_direct(self, req)
+    }
+
+    fn submit_build_assets_job(
+        &self,
+        req: &BuildAssetsRequestDto,
+    ) -> Result<JobDetail, StudioError> {
+        production::asset2d::submit_build_assets_job(self, req)
+    }
+
+    fn preview_projection(
+        &self,
+        req: &PreviewProjectionRequest,
+    ) -> Result<PreviewProjectionReceipt, StudioError> {
+        production::projection::preview_projection(self.mock_inference, req)
+    }
+
+    fn package_projection(
+        &self,
+        req: &PackageProjectionRequestDto,
+    ) -> Result<PackageProjectionReceiptDto, StudioError> {
+        production::projection::package_projection(self, req)
     }
 }
