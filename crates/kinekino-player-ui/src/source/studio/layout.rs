@@ -94,7 +94,7 @@ pub fn render_shell() -> String {
         <button id="studioClose" className="aw-caption aw-caption-close" aria-label="닫기" tabIndex={{props.studioTab}} onClick={{() => setstudioCloseCount(p => p + 1)}}><span className="aw-icon aw-icon-close" aria-hidden="true"></span></button>
       </div>
     </div>
-    <div className="aw-studio-layout">
+    <div className={{props.studioLayoutClass}}>
       <nav id="studioNav" className="aw-studio-navigation" aria-label="제작 작업 탐색">
         {back}
         <div className="aw-navigation-tools">
@@ -107,8 +107,8 @@ pub fn render_shell() -> String {
       <div className="aw-workspace-slot">
         {workspaces}
       </div>
-      <div className="aw-inspector-trigger" hidden={{props.noStudio}}>
-        <button id="studioInspectorToggle" className="aw-button aw-button-compact" aria-label="검사기 열기 또는 닫기" tabIndex={{props.studioTab}} onClick={{() => setstudioInspectorToggleCount(p => p + 1)}}>설정</button>
+      <div className="aw-inspector-trigger" hidden={{props.noStudioInspectorToggle}}>
+        <button id="studioInspectorToggle" className="aw-button aw-button-compact" aria-label="검사기 열기 또는 닫기" tabIndex={{props.studioInspectorToggleTab}} onClick={{() => setstudioInspectorToggleCount(p => p + 1)}}>설정</button>
       </div>
       <aside id="studioInspectorDock" className={{props.studioInspectorClass}} aria-label="작업 검사기" aria-hidden={{props.noStudioInspector}}>
         <div className="aw-inspector-dock-header" hidden={{props.noStudioInspectorClose}}>

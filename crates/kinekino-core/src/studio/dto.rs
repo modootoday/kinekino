@@ -75,7 +75,7 @@ impl StudioWorkspace {
     }
 
     pub fn has_video_stage(self) -> bool {
-        matches!(self, Self::Overview | Self::Export)
+        matches!(self, Self::Overview)
     }
 
     pub fn is_implemented_pr2_1(self) -> bool {

@@ -128,11 +128,12 @@ impl<E: Engine> Shared<E> {
         let video_target = crate::texture::active_video_id(&self.controller.view);
         let ready = std::mem::take(&mut self.ready);
         let (texture, engine) = (&mut self.texture, &mut self.controller.engine);
-        let (view, focus) = (&self.controller.view, &mut self.focus);
+        let (session, view, focus) = (&mut self.session, &self.controller.view, &mut self.focus);
         let (captured, receipt) = self
             .handle
             .try_reproject(stamp, |doc| -> Result<bool, String> {
                 if let Some(props) = props {
+                    session.sync_export_path(doc, view);
                     doc.update_module_props(props)?;
                 }
                 typing::sync_focus(doc, view, focus);

@@ -14,7 +14,7 @@ fn t(s: &str) -> Prop {
 
 pub fn prop_types() -> String {
     let mut s = String::from(
-        " studioOpen: boolean; noStudio: boolean; studioRootClass: string; studioTab: string; studioContext: string; studioInspectorClass: string; noStudioInspector: boolean; noStudioInspectorClose: boolean; studioInspectorTab: string; studioInspectorTitle: string; studioQueueFooterOpen: boolean; studioQueueFooterSummary: string; studioQueueFooterDetail: string; noStudioOverview: boolean; noStudioOverviewMedia: boolean; noStudioOverviewInspector: boolean; studioOverviewTab: string; studioOverviewInspectorTab: string; studioOverviewSkipSummary: string; studioOverviewNotice: string; studioOverviewCapDetect: string; studioOverviewCapJobs: string; studioOverviewCapModels: string; studioOverviewCapExport: string; noStudioQueue: boolean; noStudioQueueInspector: boolean; studioQueueTab: string; jobFilterAll: boolean; jobFilterRunning: boolean; jobFilterNeedsInput: boolean; jobFilterFailed: boolean; jobFilterCompleted: boolean; studioQueueNoticeClass: string; studioQueueNotice: string; studioQueueEmpty: boolean; jobSelOp: string; jobSelId: string; jobDiagClass: string; jobSelState: string; jobDiagDetail: string; jobSelRevision: string; jobSelAttempt: string; jobSelSrcSha: string; jobSelOutPath: string; jobSelParams: string; jobRetryDisabled: boolean; jobCancelDisabled: boolean; jobRetryTab: string; jobCancelTab: string; jobCapHint: string; studioModelsClass: string; noStudioModels: boolean; noStudioModelsInspector: boolean; studioModelsTab: string; modelTaskAll: boolean; modelTaskAsr: boolean; modelTaskOcr: boolean; modelTaskSubject: boolean; modelTaskDepth: boolean; studioModelsNoticeClass: string; studioModelsNotice: string; modelCatalogSha: string; modelRuntimeAdmitted: string; modelLicensePerm: string; studioModelsEmpty: boolean; modelSelId: string; modelSelRepo: string; modelSelRev: string; modelSelFormat: string; modelSelLicense: string; modelSelIntegrity: string; modelVerifyDisabled: boolean; modelVerifyTab: string; studioExportClass: string; noStudioExport: boolean; noStudioExportInspector: boolean; studioExportTab: string; exportProjTitle: string; exportProjRev: string; exportProjSha: string; exportProjProposals: string; exportHasCollision: boolean; exportCollisionNotice: string; exportStatusClass: string; exportStatusNotice: string; exportReceiptText: string; exportProjId: string; exportPathPreview: string; exportRunDisabled: boolean; exportRunTab: string; noStudioPlaceholder: boolean; noStudioPlaceholderInspector: boolean; studioPlaceholderTitle: string;",
+        " studioOpen: boolean; noStudio: boolean; studioRootClass: string; studioLayoutClass: string; studioTab: string; studioContext: string; studioInspectorClass: string; noStudioInspector: boolean; noStudioInspectorClose: boolean; noStudioInspectorToggle: boolean; studioInspectorToggleTab: string; studioInspectorTab: string; studioInspectorTitle: string; studioQueueFooterOpen: boolean; studioQueueFooterSummary: string; studioQueueFooterDetail: string; noStudioOverview: boolean; noStudioOverviewMedia: boolean; noStudioOverviewInspector: boolean; studioOverviewTab: string; studioOverviewInspectorTab: string; studioOverviewSkipSummary: string; studioOverviewNotice: string; studioOverviewCapDetect: string; studioOverviewCapJobs: string; studioOverviewCapModels: string; studioOverviewCapExport: string; noStudioQueue: boolean; noStudioQueueInspector: boolean; studioQueueTab: string; jobFilterAll: boolean; jobFilterRunning: boolean; jobFilterNeedsInput: boolean; jobFilterFailed: boolean; jobFilterCompleted: boolean; studioQueueNoticeClass: string; studioQueueNotice: string; studioQueueEmpty: boolean; jobSelOp: string; jobSelId: string; jobDiagClass: string; jobSelState: string; jobDiagDetail: string; jobSelRevision: string; jobSelAttempt: string; jobSelSrcSha: string; jobSelOutPath: string; jobSelParams: string; jobRetryDisabled: boolean; jobCancelDisabled: boolean; jobRetryTab: string; jobCancelTab: string; jobCapHint: string; studioModelsClass: string; noStudioModels: boolean; noStudioModelsInspector: boolean; studioModelsTab: string; modelTaskAll: boolean; modelTaskAsr: boolean; modelTaskOcr: boolean; modelTaskSubject: boolean; modelTaskDepth: boolean; studioModelsNoticeClass: string; studioModelsNotice: string; modelCatalogSha: string; modelRuntimeAdmitted: string; modelLicensePerm: string; studioModelsEmpty: boolean; modelSelId: string; modelSelRepo: string; modelSelRev: string; modelSelFormat: string; modelSelLicense: string; modelSelIntegrity: string; modelVerifyDisabled: boolean; modelVerifyTab: string; studioExportClass: string; noStudioExport: boolean; noStudioExportInspector: boolean; studioExportTab: string; exportProjTitle: string; exportProjRev: string; exportProjSha: string; exportProjProposals: string; exportHasCollision: boolean; exportCollisionNotice: string; exportStatusClass: string; exportStatusNotice: string; exportReceiptText: string; exportProjId: string; exportPathPreview: string; studioExportPathValue: string; exportRunDisabled: boolean; exportRunTab: string; noStudioPlaceholder: boolean; noStudioPlaceholderInspector: boolean; studioPlaceholderTitle: string;",
     );
     for ws in StudioWorkspace::ALL {
         let wid = ws.id();
@@ -61,6 +61,14 @@ pub fn insert_props(view: &View, out: &mut BTreeMap<String, Prop>) {
             "kk-studio-root kk-studio-off"
         }),
     );
+    out.insert(
+        "studioLayoutClass".into(),
+        t(if insp_open {
+            "aw-studio-layout"
+        } else {
+            "aw-studio-layout kk-studio-inspector-off"
+        }),
+    );
     out.insert("studioTab".into(), tab(open));
     out.insert(
         "studioContext".into(),
@@ -80,6 +88,11 @@ pub fn insert_props(view: &View, out: &mut BTreeMap<String, Prop>) {
     );
     out.insert("noStudioInspector".into(), Prop::Bool(!insp_open));
     out.insert("noStudioInspectorClose".into(), Prop::Bool(!insp_open));
+    out.insert(
+        "noStudioInspectorToggle".into(),
+        Prop::Bool(!open || insp_open),
+    );
+    out.insert("studioInspectorToggleTab".into(), tab(open && !insp_open));
     out.insert("studioInspectorTab".into(), tab(insp_open));
     out.insert("studioInspectorTitle".into(), t(ws.label()));
     out.insert(
@@ -505,6 +518,7 @@ fn insert_export(view: &View, active: bool, insp_active: bool, out: &mut BTreeMa
             &ex.output_path
         }),
     );
+    out.insert("studioExportPathValue".into(), t(&ex.output_path));
     out.insert("exportRunDisabled".into(), Prop::Bool(!can_run));
     out.insert("exportRunTab".into(), tab(insp_active && can_run));
 }

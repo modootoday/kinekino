@@ -393,5 +393,68 @@ fn video_texture_targets_studio_video_only_on_stage_workspaces() {
     c.apply(Command::StudioNav(StudioWorkspace::Models));
     assert_eq!(active_video_id(&c.view), None);
     c.apply(Command::StudioNav(StudioWorkspace::Export));
-    assert_eq!(active_video_id(&c.view), Some(STUDIO_VIDEO_ID));
+    assert_eq!(active_video_id(&c.view), None);
+}
+
+#[test]
+fn export_picked_syncs_dom_input_and_subsequent_typing_updates_without_clobbering() {
+    use kinekino_player_ui::path_of;
+
+    let mut c = Controller::new(FakeEngine::default());
+    c.apply(Command::EnterStudio);
+    c.apply(Command::StudioNav(StudioWorkspace::Export));
+    let (mut session, mut doc) = Session::mount(&c.view).unwrap();
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+
+    let picked = std::env::temp_dir().join("kk-picked-export-sync.json");
+    assert!(c.export_picked(Some(&picked)));
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+
+    let dom_text = |doc: &meari_native::infrastructure::document::InteractiveDocument| {
+        let base = &*doc.renderer.document;
+        let id = base.query_selector("#studioExportPath").unwrap().unwrap();
+        base.get_node(id)
+            .unwrap()
+            .element_data()
+            .unwrap()
+            .text_input_data()
+            .unwrap()
+            .editor
+            .raw_text()
+            .to_owned()
+    };
+    assert_eq!(
+        dom_text(&doc),
+        picked.to_string_lossy(),
+        "#studioExportPath DOM <input> must reflect export_picked path"
+    );
+
+    // Subsequent typing updates controller & DOM without clobbering back to picked path.
+    let typed = std::env::temp_dir()
+        .join("kk-typed-export-after-pick.json")
+        .to_string_lossy()
+        .into_owned();
+    let input_path = path_of(&doc, "studioExportPath").unwrap();
+    doc.set_input_value(&input_path, &typed).unwrap();
+    for cmd in session.commands(&doc).unwrap() {
+        c.apply(cmd);
+    }
+    assert_eq!(c.view.studio.export.output_path, typed);
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    assert_eq!(dom_text(&doc), typed);
+
+    // Re-picking after typing + Session sync updates DOM cleanly; re-typing still fires.
+    let picked2 = std::env::temp_dir().join("kk-picked-export-sync-2.json");
+    assert!(c.export_picked(Some(&picked2)));
+    session.sync_export_path(&mut doc, &c.view);
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    assert_eq!(dom_text(&doc), picked2.to_string_lossy());
+
+    doc.set_input_value(&input_path, &typed).unwrap();
+    for cmd in session.commands(&doc).unwrap() {
+        c.apply(cmd);
+    }
+    assert_eq!(c.view.studio.export.output_path, typed);
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    assert_eq!(dom_text(&doc), typed);
 }

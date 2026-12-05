@@ -442,6 +442,15 @@ fn studio_css_uses_only_aw_tokens_fixes_filter_border_and_preserves_primary_cont
         !STUDIO_CSS.contains(".aw-button-primary { background: var(--aw-accent); border-color: var(--aw-accent); color: var(--aw-surface-chrome); }"),
         "studio.css must not override .aw-button-primary color with --aw-surface-chrome; let components.css use --aw-on-accent"
     );
+    let studio_item_rule = STUDIO_VIEWS_CSS
+        .lines()
+        .find(|line| line.trim_start().starts_with(".kk-studio-item {"))
+        .expect(".kk-studio-item rule in studio_views.css");
+    assert!(
+        studio_item_rule.contains("solid var(--aw-border-control)")
+            && !studio_item_rule.contains("solid var(--aw-border)"),
+        ".kk-studio-item must use --aw-border-control (>=3.0:1), got: {studio_item_rule}"
+    );
     for expected in [
         ".aw-notice-warning",
         ".aw-notice-danger",

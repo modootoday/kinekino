@@ -26,14 +26,22 @@ fn assert_accesskit_valid(doc: &InteractiveDocument, label: &str, step: &str) {
     );
 }
 
-fn cycle_focus_at_viewport(view: &View, width: u32, height: u32, label: &str) {
-    let (_, mut doc) = Session::mount(view).unwrap();
+fn set_doc_viewport(doc: &mut InteractiveDocument, width: u32, height: u32) -> Viewport {
     let vp = Viewport {
         width,
         height,
         dark: true,
     };
     doc.viewport = vp.clone();
+    let mut bvp = doc.renderer.document.get_viewport();
+    bvp.window_size = (width, height);
+    doc.renderer.document.set_viewport(bvp);
+    vp
+}
+
+fn cycle_focus_at_viewport(view: &View, width: u32, height: u32, label: &str) {
+    let (_, mut doc) = Session::mount(view).unwrap();
+    let vp = set_doc_viewport(&mut doc, width, height);
     doc.update_module_props(meari_props(view)).unwrap();
     doc.renderer.rasterize(&vp).unwrap();
     assert_accesskit_valid(&doc, label, "initial");
@@ -144,6 +152,86 @@ fn studio_accesskit_focus_valid_across_three_resolutions_and_narrow_drawer() {
 
             v.studio.inspector_open = true;
             cycle_focus_at_viewport(&v, w, h, &format!("{ws:?}@{w}x{h}-open"));
+        }
+    }
+}
+
+#[test]
+fn closed_studio_inspector_dock_is_hidden_across_three_resolutions() {
+    let is_hidden_or_none = |dom: &blitz_dom::BaseDocument, id: blitz_dom::NodeId| -> bool {
+        let Some(node) = dom.get_node(id) else {
+            return true;
+        };
+        let display_none = match node.primary_styles() {
+            None => true,
+            Some(s) => s.clone_display().is_none(),
+        };
+        if display_none {
+            return true;
+        }
+        dom.resolved_style_value(id, "visibility") == "hidden"
+            && dom.resolved_style_value(id, "pointer-events") == "none"
+    };
+
+    for (w, h) in [(960, 540), (1280, 720), (1920, 1080)] {
+        let mut v = View::default();
+        v.studio.open = true;
+        v.studio.workspace = StudioWorkspace::Overview;
+        v.studio.inspector_open = false;
+
+        let (_, mut doc) = Session::mount(&v).unwrap();
+        let vp = set_doc_viewport(&mut doc, w, h);
+        doc.update_module_props(meari_props(&v)).unwrap();
+        doc.renderer.rasterize(&vp).unwrap();
+
+        let base = &*doc.renderer.document;
+        let dock = base
+            .query_selector("#studioInspectorDock")
+            .unwrap()
+            .unwrap();
+        assert!(
+            is_hidden_or_none(base, dock),
+            "closed #studioInspectorDock must be hidden at {w}x{h}"
+        );
+        let dock_layout = *base.get_node(dock).unwrap().final_layout();
+        assert_eq!(
+            dock_layout.size.width, 0.0,
+            "closed #studioInspectorDock must collapse to 0px width at {w}x{h}"
+        );
+        if w >= 1280 {
+            let slot = base.query_selector(".aw-workspace-slot").unwrap().unwrap();
+            let slot_layout = *base.get_node(slot).unwrap().final_layout();
+            assert!(
+                slot_layout.size.width > (w as f32 - 260.0),
+                "closed inspector at {w}x{h} must collapse 300px column so workspace expands: slot_width={}, dock_width={}",
+                slot_layout.size.width,
+                dock_layout.size.width
+            );
+        }
+
+        // Open inspector at desktop >= 1280px hides #studioInspectorToggle.
+        v.studio.inspector_open = true;
+        doc.update_module_props(meari_props(&v)).unwrap();
+        doc.renderer.rasterize(&vp).unwrap();
+        if w >= 1280 {
+            let base = &*doc.renderer.document;
+            let toggle = base
+                .query_selector("#studioInspectorToggle")
+                .unwrap()
+                .unwrap();
+            let trigger = base
+                .query_selector(".aw-inspector-trigger")
+                .unwrap()
+                .unwrap();
+            assert!(
+                is_hidden_or_none(base, toggle) || is_hidden_or_none(base, trigger),
+                "desktop {w}x{h} open inspector must hide #studioInspectorToggle"
+            );
+            assert_eq!(
+                tabindex(&doc, "#studioInspectorToggle").as_deref(),
+                Some("-1"),
+                "hidden desktop #studioInspectorToggle must have tabIndex=-1"
+            );
         }
     }
 }

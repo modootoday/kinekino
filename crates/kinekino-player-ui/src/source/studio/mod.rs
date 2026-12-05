@@ -115,7 +115,6 @@ pub struct StudioModelsView {
     pub runtime_admitted: bool,
     pub quality_approved: bool,
     pub license_permission: String,
-    pub task_counts: Vec<(String, String, usize)>,
     pub rows: Vec<ModelSummary>,
     pub selected_index: Option<usize>,
     pub selected_detail: Option<ModelDetail>,
@@ -133,7 +132,6 @@ impl Default for StudioModelsView {
             runtime_admitted: false,
             quality_approved: false,
             license_permission: "not_verified".into(),
-            task_counts: Vec::new(),
             rows: Vec::new(),
             selected_index: None,
             selected_detail: None,
@@ -225,7 +223,6 @@ pub fn state_hooks() -> String {
     }
     s.push_str("  const [studioModelQueryAt, setstudioModelQueryAt] = useState(\"\");\n");
     s.push_str("  const [studioExportProjectAt, setstudioExportProjectAt] = useState(\"\");\n");
-    s.push_str("  const [studioExportPathAt, setstudioExportPathAt] = useState(\"\");\n");
     s
 }
 

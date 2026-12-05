@@ -287,7 +287,7 @@ impl Session {
             query_at: String::new(),
             model_query_at: String::new(),
             export_project_at: String::new(),
-            export_path_at: String::new(),
+            export_path_at: view.studio.export.output_path.clone(),
             fixed: mockup.is_some(),
         };
         Ok((session, document))
@@ -367,12 +367,26 @@ impl Session {
             out.push(Command::StudioModelsSearch(model_q));
         }
         self.export_project_at = text(state.get("studioExportProjectAt"));
-        let exp_path = text(state.get("studioExportPathAt"));
-        if exp_path != self.export_path_at {
+        if let Ok(path) = path_of(document, "studioExportPath")
+            && let Some(exp_path) = document.input_values.get(&path)
+            && exp_path != &self.export_path_at
+        {
             self.export_path_at = exp_path.clone();
-            out.push(Command::StudioExportPathChanged(exp_path));
+            out.push(Command::StudioExportPathChanged(
+                self.export_path_at.clone(),
+            ));
         }
         Ok(out)
+    }
+
+    /// Clears stale dirty DOM input state when `Controller` updates the export path externally.
+    pub fn sync_export_path(&mut self, document: &mut InteractiveDocument, view: &View) {
+        if self.export_path_at != view.studio.export.output_path {
+            if let Ok(path) = path_of(document, "studioExportPath") {
+                document.input_values.remove(&path);
+            }
+            self.export_path_at = view.studio.export.output_path.clone();
+        }
     }
 
     /// The text typed in the search field (Enter searches it).

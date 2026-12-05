@@ -206,7 +206,7 @@ pub fn export_workspace() -> String {
     </div>
     <div className="kk-studio-field-row">
       <label className="kk-studio-field-label" htmlFor="studioExportPath">저장 경로</label>
-      <input id="studioExportPath" className="aw-text-input kk-studio-grow" type="text" placeholder="절대 파일 경로" disabled={props.noStudioExport} tabIndex={props.studioExportTab} value={studioExportPathAt} onChange={event => setstudioExportPathAt(event.currentTarget.value)}/>
+      <input id="studioExportPath" className="aw-text-input kk-studio-grow" type="text" placeholder="절대 파일 경로" disabled={props.noStudioExport} tabIndex={props.studioExportTab} value={props.studioExportPathValue}/>
       <button id="studioExportBrowse" className="aw-button aw-button-compact" tabIndex={props.studioExportTab} onClick={() => setstudioExportBrowseCount(p => p + 1)}><span className="aw-icon aw-icon-folder" aria-hidden="true"></span>찾아보기</button>
     </div>
   </article>
