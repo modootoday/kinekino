@@ -2,6 +2,7 @@
 //! a reproduction procedure. This module never downloads a model and never
 //! starts a real measurement.
 use crate::WhisperConfig;
+use crate::pack_process::validate_wav_container;
 use kinekino_inference::InferenceError;
 use kinekino_inference::executor::{PcmTrack, SpeechRegion, wav_segment};
 
@@ -155,38 +156,15 @@ pub fn format_fixture_wav() -> Result<Vec<u8>, InferenceError> {
     )
 }
 
-/// Reads a canonical 44-byte PCM WAV header produced by [`format_fixture_wav`].
+/// Reads a PCM/IEEE-float RIFF/WAVE container (such as produced by [`format_fixture_wav`]).
 pub fn inspect_wav(bytes: &[u8]) -> Result<WavInfo, InferenceError> {
-    let bad = |m: &str| InferenceError::InvalidInput(m.into());
-    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return Err(bad("expected a PCM WAV"));
-    }
-    if &bytes[12..16] != b"fmt " {
-        return Err(bad("expected a fmt chunk"));
-    }
-    if read_u16(bytes, 20) != 1 {
-        return Err(bad("expected PCM"));
-    }
-    let channels = read_u16(bytes, 22);
-    let sample_rate = read_u32(bytes, 24);
-    let bits_per_sample = read_u16(bytes, 34);
-    if channels == 0
-        || sample_rate == 0
-        || bits_per_sample == 0
-        || !bits_per_sample.is_multiple_of(8)
-    {
-        return Err(bad("invalid PCM header"));
-    }
-    if &bytes[36..40] != b"data" {
-        return Err(bad("expected a data chunk"));
-    }
-    let data_bytes = u64::from(read_u32(bytes, 40));
-    let frame = u64::from(channels) * u64::from(bits_per_sample / 8);
-    let duration_secs = data_bytes as f64 / (f64::from(sample_rate) * frame as f64);
+    let meta = validate_wav_container(bytes).map_err(|m| InferenceError::InvalidInput(m.into()))?;
+    let frame = u64::from(meta.channels) * u64::from(meta.bits_per_sample / 8);
+    let duration_secs = meta.data_bytes as f64 / (f64::from(meta.sample_rate) * frame as f64);
     Ok(WavInfo {
-        sample_rate,
-        channels,
-        bits_per_sample,
+        sample_rate: meta.sample_rate,
+        channels: meta.channels,
+        bits_per_sample: meta.bits_per_sample,
         duration_secs,
     })
 }
@@ -271,17 +249,4 @@ pub fn start_measurement(_config: &WhisperConfig) -> Result<MeasurementRecord, I
     Err(InferenceError::Unsupported(
         "local whisper measurement requires explicit approval; this slice is prep only".into(),
     ))
-}
-
-fn read_u16(bytes: &[u8], offset: usize) -> u16 {
-    u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
-}
-
-fn read_u32(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([
-        bytes[offset],
-        bytes[offset + 1],
-        bytes[offset + 2],
-        bytes[offset + 3],
-    ])
 }
