@@ -159,6 +159,15 @@ pub struct StudioCapabilities {
     pub card_review_png: bool,
     pub export_cards_job: bool,
     pub highlight_recommend: bool,
+    pub subject_segmentation: bool,
+    pub subject_mask_refine: bool,
+    pub asset_projects: bool,
+    pub asset_build_direct: bool,
+    pub asset_build_job: bool,
+    pub asset2d_preview: bool,
+    pub projection_packaging: bool,
+    pub projection_mock_depth: bool,
+    pub projection_full_3d_research: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

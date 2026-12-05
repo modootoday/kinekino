@@ -1,6 +1,8 @@
 //! OS-neutral Studio SDK/Jobs port (`Class::Contract`).
+use super::asset_dto::*;
 use super::dto::*;
 use super::production_dto::*;
+use super::projection_dto::*;
 use super::subtitles_dto::*;
 
 /// Consumed by `kinekino-player-ui` (`Class::Adapter`) and composed in `kinekino-app`.
@@ -215,6 +217,88 @@ pub trait StudioPort: Send + Sync {
     fn submit_export_cards(&self, _req: &ExportCardsJobRequest) -> Result<JobDetail, StudioError> {
         Err(StudioError::unsupported(
             "카드 번들 내보내기 작업은 실행 호스트(--job-endpoint)와 card-review-export 빌드가 필요합니다.",
+        ))
+    }
+
+    fn segment_subject(
+        &self,
+        _req: &SegmentSubjectRequestDto,
+    ) -> Result<SegmentSubjectReceiptDto, StudioError> {
+        Err(StudioError::unsupported(
+            "피사체 분할 어댑터가 연결되지 않았습니다 (--mock-inference).",
+        ))
+    }
+
+    fn refine_subject_mask(
+        &self,
+        _req: &RefineSubjectMaskRequest,
+    ) -> Result<SubjectMaskPreviewReceipt, StudioError> {
+        Err(StudioError::unsupported(
+            "피사체 마스크 보정 미리보기가 연결되지 않았습니다.",
+        ))
+    }
+
+    fn preview_asset2d(
+        &self,
+        _req: &PreviewAsset2dRequest,
+    ) -> Result<PreviewAsset2dReceipt, StudioError> {
+        Err(StudioError::unsupported(
+            "2D 레이어 에셋 미리보기가 연결되지 않았습니다.",
+        ))
+    }
+
+    fn inspect_asset_project(
+        &self,
+        _document_id: &str,
+        _revision: Option<u64>,
+    ) -> Result<AssetProjectSummary, StudioError> {
+        Err(StudioError::unsupported(
+            "2D 에셋 프로젝트 저장소가 연결되지 않았습니다 (--asset-project-root).",
+        ))
+    }
+
+    fn save_asset_project(
+        &self,
+        _req: &SaveAssetProjectRequest,
+    ) -> Result<AssetProjectSummary, StudioError> {
+        Err(StudioError::unsupported(
+            "2D 에셋 프로젝트 저장소가 연결되지 않았습니다 (--asset-project-root).",
+        ))
+    }
+
+    fn build_assets_direct(
+        &self,
+        _req: &BuildAssetsRequestDto,
+    ) -> Result<BuildAssetsReceiptDto, StudioError> {
+        Err(StudioError::unsupported(
+            "직접 2D 에셋 빌드는 --asset-build-config 및 --asset-build-config-sha256 설정이 필요합니다 (production.build_assets).",
+        ))
+    }
+
+    fn submit_build_assets_job(
+        &self,
+        _req: &BuildAssetsRequestDto,
+    ) -> Result<JobDetail, StudioError> {
+        Err(StudioError::unsupported(
+            "2D 에셋 빌드 작업은 실행 호스트(--job-endpoint) 연결이 필요합니다 (production.build_assets).",
+        ))
+    }
+
+    fn preview_projection(
+        &self,
+        _req: &PreviewProjectionRequest,
+    ) -> Result<PreviewProjectionReceipt, StudioError> {
+        Err(StudioError::unsupported(
+            "3D 투영 미리보기가 연결되지 않았습니다.",
+        ))
+    }
+
+    fn package_projection(
+        &self,
+        _req: &PackageProjectionRequestDto,
+    ) -> Result<PackageProjectionReceiptDto, StudioError> {
+        Err(StudioError::unsupported(
+            "3D 투영 패키지 내보내기가 연결되지 않았습니다 (production.package_projection).",
         ))
     }
 }

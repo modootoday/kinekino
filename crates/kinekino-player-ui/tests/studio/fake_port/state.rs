@@ -103,6 +103,7 @@ impl Default for FakeStudioState {
                 card_review_png: false,
                 export_cards_job: false,
                 highlight_recommend: false,
+                ..Default::default()
             },
             jobs: vec![
                 JobDetail {
