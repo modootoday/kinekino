@@ -10,7 +10,7 @@ use std::{
     path::Path,
 };
 
-pub(super) fn check_png_stream(bytes: &[u8]) -> Result<(), &'static str> {
+pub(crate) fn check_png_stream(bytes: &[u8]) -> Result<(), &'static str> {
     if bytes.len() as u64 > MAX_FRAME_PNG_BYTES || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err("Invalid PNG header or byte budget exceeded");
     }
@@ -38,7 +38,7 @@ pub(super) fn check_png_stream(bytes: &[u8]) -> Result<(), &'static str> {
     }
 }
 
-pub(super) fn strict_png_decoder(bytes: &[u8]) -> png::Decoder<Cursor<&[u8]>> {
+pub(crate) fn strict_png_decoder(bytes: &[u8]) -> png::Decoder<Cursor<&[u8]>> {
     let mut options = png::DecodeOptions::default();
     options.set_ignore_adler32(false);
     options.set_ignore_crc(false);
@@ -50,7 +50,7 @@ pub(super) fn strict_png_decoder(bytes: &[u8]) -> png::Decoder<Cursor<&[u8]>> {
     decoder
 }
 
-pub(super) fn read_verified_png(
+pub(crate) fn read_verified_png(
     path_str: &str,
     expected_sha: Option<&str>,
     label: &str,
@@ -161,7 +161,7 @@ pub(super) fn transcode_to_rgba8_png(bytes: &[u8], w: u32, h: u32) -> Result<Vec
     Ok(out)
 }
 
-pub(super) fn decode_mask_alpha(
+pub(crate) fn decode_mask_alpha(
     bytes: &[u8],
     expected_w: u32,
     expected_h: u32,
@@ -291,7 +291,7 @@ pub(super) fn decode_depth_png(
     Ok(out)
 }
 
-pub(super) fn encode_gray8_png(pixels: &[u8], w: u32, h: u32) -> Result<Vec<u8>, ApiError> {
+pub(crate) fn encode_gray8_png(pixels: &[u8], w: u32, h: u32) -> Result<Vec<u8>, ApiError> {
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, w, h);

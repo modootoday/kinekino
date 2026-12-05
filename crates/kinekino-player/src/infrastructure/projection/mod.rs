@@ -1,7 +1,8 @@
 pub mod adapter;
 pub mod glb;
 pub mod glb_validate;
-mod png_io;
+pub(crate) mod png_io;
+pub mod preview;
 #[cfg(test)]
 mod tests;
 

@@ -3,6 +3,7 @@
 mod feather;
 #[cfg(all(test, windows))]
 mod file_tests;
+pub mod preview;
 mod recompose;
 #[cfg(test)]
 mod recompose_tests;

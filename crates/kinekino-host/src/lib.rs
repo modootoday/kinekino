@@ -33,7 +33,13 @@ pub mod player_gui;
 mod studio;
 pub use runner::{adblock, execute_value, run};
 pub use studio::{
-    PngSourceInfoHost, SubtitleConvertLoss, SubtitleConvertPreview, execute_endpoint_with_args,
-    execute_with_args, inspect_png_source, prepare_card_bundle_preview, preview_subtitle_convert,
-    read_subtitle_preview,
+    Asset2dLayerHostInput, Asset2dLayerHostMetric, Asset2dPreviewHostInput,
+    Asset2dPreviewHostResult, Asset2dPreviewView, Asset2dRecompositionHost, HostPixelBounds,
+    HostPixelPoint, MaskStrokeHost, MaskStrokeToolHost, PngSourceInfoHost, PreviewRasterHost,
+    ProjectionBundleFileHost, ProjectionDepthSourceHost, ProjectionPreviewHostInput,
+    ProjectionPreviewHostResult, ProjectionPreviewView, ProjectionValidationHostEntry,
+    RefineMaskHostInput, RefineMaskHostResult, SubtitleConvertLoss, SubtitleConvertPreview,
+    execute_endpoint_with_args, execute_with_args, inspect_png_source, prepare_card_bundle_preview,
+    preview_asset2d, preview_projection, preview_subtitle_convert, read_subtitle_preview,
+    refine_subject_mask, render_subject_previews_from_paths,
 };
