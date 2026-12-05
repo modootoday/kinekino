@@ -577,20 +577,19 @@ fn composite_local_pack_registry_and_measurement_gate() {
         os: OsId::Linux,
         display: None,
     };
-    let d = reg.explain(linux, expected_caps, Policy::Only(InferenceKind::LocalPack));
+    let only = Policy::Only(InferenceKind::LocalPack);
+    let d = reg.explain(linux, expected_caps, only);
     assert_eq!(d.selected.map(|s| s.kind), Some(InferenceKind::LocalPack));
 
-    // Missing model makes probe Missing and prevents selection under LocalOnly.
+    // Missing depth model advertises only available subset (Transcribe, SegmentSubject).
     let mut missing_cfg = cfg;
     missing_cfg.depth.as_mut().unwrap().model = pack.dir.join("missing.onnx");
-    assert!(matches!(
-        probe_local_pack(&missing_cfg),
-        Availability::Missing(_)
-    ));
+    assert_eq!(probe_local_pack(&missing_cfg), Availability::Available);
     let mut reg2 = inference_registry();
     register_local_packs(&mut reg2, missing_cfg);
-    let d2 = reg2.explain(linux, expected_caps, Policy::Only(InferenceKind::LocalPack));
-    assert!(d2.selected.is_none());
+    assert!(reg2.explain(linux, expected_caps, only).selected.is_none());
+    let tx = InferenceCaps::of(&[Task::Transcribe]);
+    assert!(reg2.explain(linux, tx, only).selected.is_some());
 
     // Live measurement remains blocked behind explicit owner approval.
     assert!(matches!(
