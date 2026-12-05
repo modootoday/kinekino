@@ -75,13 +75,13 @@ impl StudioWorkspace {
     }
 
     pub fn has_video_stage(self) -> bool {
-        matches!(self, Self::Overview)
+        matches!(self, Self::Overview | Self::Subtitles)
     }
 
-    pub fn is_implemented_pr2_1(self) -> bool {
+    pub fn is_implemented(self) -> bool {
         matches!(
             self,
-            Self::Overview | Self::Models | Self::Queue | Self::Export
+            Self::Overview | Self::Subtitles | Self::Models | Self::Queue | Self::Export
         )
     }
 }
@@ -105,6 +105,19 @@ impl StudioError {
             details: None,
         }
     }
+
+    pub fn needs_input_losses(
+        message: impl Into<String>,
+        losses: &[super::subtitles_dto::SubtitleLossItem],
+    ) -> Self {
+        Self {
+            code: "needs_input".into(),
+            message: message.into(),
+            remediation: None,
+            retryable: false,
+            details: Some(serde_json::json!({ "losses": losses })),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +131,13 @@ pub struct StudioCapabilities {
     pub projects_read: bool,
     pub projects_export: bool,
     pub segment_detection: bool,
+    pub subtitles_convert: bool,
+    pub subtitles_ass_input: bool,
+    pub subtitles_transcribe: bool,
+    pub subtitles_ocr: bool,
+    pub proposals_read: bool,
+    pub proposals_list: bool,
+    pub proposals_export_subtitles: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

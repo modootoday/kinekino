@@ -1,6 +1,10 @@
 //! Composition bridge implementing `kinekino_core::studio::StudioPort` via `kinekino_host`.
+mod mappers;
+mod subtitles;
+
 use crate::Env;
 use kinekino_core::studio::*;
+use mappers::{map_job_detail, map_job_summary, map_model_summary, parse_opt_u64, parse_u64};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -57,7 +61,7 @@ impl StudioBridge {
         Self::new(StudioRoots::from_env(env))
     }
 
-    fn call(
+    pub(super) fn call(
         &self,
         command: &str,
         expected_revision: Option<String>,
@@ -94,122 +98,12 @@ impl StudioBridge {
     }
 }
 
-fn parse_u64(v: &Value) -> u64 {
-    v.as_u64()
-        .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-        .unwrap_or(0)
-}
-
-fn parse_opt_u64(v: &Value) -> Option<u64> {
-    if v.is_null() {
-        None
-    } else {
-        v.as_u64()
-            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-    }
-}
-
-fn job_state_label(key: &str) -> &'static str {
-    match key {
-        "queued" => "대기",
-        "running" => "실행 중",
-        "cancelling" => "취소 중",
-        "verifying" => "검증 중",
-        "completed" => "완료",
-        "needs_input" => "확인 필요",
-        "failed" => "실패",
-        "cancelled" => "취소됨",
-        "interrupted" => "중단됨",
-        _ => "알 수 없음",
-    }
-}
-
-fn task_label(task: &str) -> &'static str {
-    match task {
-        "asr" => "음성 인식",
-        "text" => "텍스트",
-        "ocr" => "화면 OCR",
-        "subject" => "피사체 분할",
-        "depth" => "깊이 추정",
-        "speaker_segmentation" => "화자 분리",
-        "speaker_embedding" => "화자 임베딩",
-        "vad" => "음성 구간",
-        "alignment" => "자막 정렬",
-        _ => "기타",
-    }
-}
-
-fn map_job_summary(raw: &Value) -> JobSummary {
-    let state_key = raw["state"].as_str().unwrap_or("unknown").to_owned();
-    let sha = raw["input"]["source"]["sha256"].as_str().unwrap_or("");
-    let short_sha = sha.get(..8).unwrap_or(sha);
-    let src_bytes = parse_u64(&raw["input"]["source"]["bytes"]);
-    let source_label = if short_sha.is_empty() {
-        format!("{src_bytes} B")
-    } else {
-        format!("{short_sha} ({src_bytes} B)")
-    };
-    JobSummary {
-        job_id: raw["job_id"].as_str().unwrap_or("").to_owned(),
-        operation: raw["input"]["operation"].as_str().unwrap_or("").to_owned(),
-        source_label,
-        state_label: job_state_label(&state_key).to_owned(),
-        state_key,
-        revision: parse_u64(&raw["revision"]),
-        attempt: parse_u64(&raw["attempt"]),
-        output_path: raw["output"]["path"].as_str().map(str::to_owned),
-        cancel_requested: raw["cancel_requested"].as_bool().unwrap_or(false),
-        publication_started: raw["publication_started"].as_bool().unwrap_or(false),
-    }
-}
-
-fn map_job_detail(raw: &Value) -> JobDetail {
-    let params = &raw["input"]["parameters"];
-    let parameters_pretty =
-        serde_json::to_string_pretty(params).unwrap_or_else(|_| "{}".to_owned());
-    let failure = &raw["failure"];
-    JobDetail {
-        summary: map_job_summary(raw),
-        source_sha256: raw["input"]["source"]["sha256"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned(),
-        source_bytes: parse_u64(&raw["input"]["source"]["bytes"]),
-        parameters_pretty,
-        output_sha256: raw["output"]["sha256"].as_str().map(str::to_owned),
-        output_bytes: parse_opt_u64(&raw["output"]["bytes"]),
-        failure_message: failure["message"].as_str().map(str::to_owned),
-        failure_remediation: failure["remediation"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned),
-        retryable: failure["retryable"].as_bool().unwrap_or(false),
-    }
-}
-
-fn map_model_summary(raw: &Value, file_count_override: Option<usize>) -> ModelSummary {
-    let task = raw["task"].as_str().unwrap_or("").to_owned();
-    ModelSummary {
-        model_id: raw["model_id"].as_str().unwrap_or("").to_owned(),
-        task_label: task_label(&task).to_owned(),
-        task,
-        repo_id: raw["repo_id"].as_str().unwrap_or("").to_owned(),
-        revision: raw["revision"].as_str().unwrap_or("").to_owned(),
-        format: raw["format"].as_str().unwrap_or("").to_owned(),
-        quantization: raw["quantization"].as_str().unwrap_or("").to_owned(),
-        license: raw["license"]["identifier"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned(),
-        license_reference: raw["license"]["reference"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned(),
-        runtime: raw["runtime"].as_str().unwrap_or("").to_owned(),
-        min_runtime_version: raw["min_runtime_version"].as_str().unwrap_or("").to_owned(),
-        file_count: file_count_override
-            .unwrap_or_else(|| raw["file_count"].as_u64().unwrap_or(0) as usize),
-    }
+fn cmd_supported(data: &Value, command: &str) -> bool {
+    data["commands"].as_array().is_some_and(|cmds| {
+        cmds.iter().any(|c| {
+            c["command"].as_str() == Some(command) && c["status"].as_str() == Some("supported")
+        })
+    })
 }
 
 impl StudioPort for StudioBridge {
@@ -239,6 +133,15 @@ impl StudioPort for StudioBridge {
                 .as_bool()
                 .unwrap_or(false),
             segment_detection: false,
+            subtitles_convert: cmd_supported(&data, "subtitles.convert"),
+            subtitles_ass_input: data["subtitles"]["ass"]
+                .as_str()
+                .is_some_and(|v| v != "output_only"),
+            subtitles_transcribe: cmd_supported(&data, "subtitles.transcribe"),
+            subtitles_ocr: data["subtitles"]["ocr"].as_str() == Some("supported"),
+            proposals_read: cmd_supported(&data, "proposals.inspect"),
+            proposals_list: cmd_supported(&data, "proposals.list"),
+            proposals_export_subtitles: cmd_supported(&data, "proposals.export_subtitles"),
         }
     }
 
@@ -504,5 +407,68 @@ impl StudioPort for StudioBridge {
                 .to_owned(),
             overwrite: data["overwrite"].as_bool().unwrap_or(false),
         })
+    }
+
+    fn preview_subtitle_convert(
+        &self,
+        req: &ConvertSubtitlesRequest,
+    ) -> Result<ConvertSubtitlesPreview, StudioError> {
+        subtitles::preview_subtitle_convert(req)
+    }
+
+    fn convert_subtitles(
+        &self,
+        req: &ConvertSubtitlesRequest,
+    ) -> Result<ConvertSubtitlesReceipt, StudioError> {
+        subtitles::convert_subtitles(self, req)
+    }
+
+    fn subtitles_from_transcript(
+        &self,
+        req: &TranscriptToSubtitlesRequest,
+    ) -> Result<TranscriptToSubtitlesReceipt, StudioError> {
+        subtitles::subtitles_from_transcript(self, req)
+    }
+
+    fn list_correction_proposals(&self) -> Result<CorrectionProposalList, StudioError> {
+        subtitles::list_correction_proposals(self)
+    }
+
+    fn inspect_proposal(&self, proposal_id: &str) -> Result<CorrectionProposalDetail, StudioError> {
+        subtitles::inspect_proposal(self, proposal_id)
+    }
+
+    fn edit_proposal_cues(
+        &self,
+        req: &EditProposalCuesRequest,
+    ) -> Result<CorrectionProposalDetail, StudioError> {
+        subtitles::edit_proposal_cues(self, req)
+    }
+
+    fn accept_proposal(
+        &self,
+        proposal_id: &str,
+        target_source_revision: u64,
+        expected_revision: u64,
+    ) -> Result<ProposalAcceptanceSummary, StudioError> {
+        subtitles::accept_proposal(self, proposal_id, target_source_revision, expected_revision)
+    }
+
+    fn export_accepted_subtitles(
+        &self,
+        req: &ExportAcceptedSubtitlesRequest,
+    ) -> Result<ExportAcceptedSubtitlesReceipt, StudioError> {
+        subtitles::export_accepted_subtitles(self, req)
+    }
+
+    fn read_subtitle_preview(&self, path: &str, max_bytes: usize) -> Result<String, StudioError> {
+        subtitles::read_subtitle_preview(path, max_bytes)
+    }
+
+    fn transcribe_subtitles(&self, _media_path: Option<&str>) -> Result<(), StudioError> {
+        let _ = self.call("subtitles.transcribe", None, json!({}))?;
+        Err(StudioError::unsupported(
+            "음성 인식(ASR)은 현재 미지원입니다.",
+        ))
     }
 }
