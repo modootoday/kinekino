@@ -48,9 +48,12 @@ pub fn insert_props(view: &View, out: &mut BTreeMap<String, Prop>) {
     let insp_open = open && st.inspector_open;
     let is_ov = open && ws == StudioWorkspace::Overview;
     let is_sub = open && ws == StudioWorkspace::Subtitles;
+    let is_subj = open && ws == StudioWorkspace::Subject;
     let is_frame = open && ws == StudioWorkspace::Snapshot;
     let is_short = open && ws == StudioWorkspace::Short;
     let is_cards = open && ws == StudioWorkspace::Cards;
+    let is_a2d = open && ws == StudioWorkspace::Asset2d;
+    let is_proj = open && ws == StudioWorkspace::Projection;
     let is_q = open && ws == StudioWorkspace::Queue;
     let is_m = open && ws == StudioWorkspace::Models;
     let is_ex = open && ws == StudioWorkspace::Export;
@@ -134,6 +137,12 @@ pub fn insert_props(view: &View, out: &mut BTreeMap<String, Prop>) {
         insp_open && ws == StudioWorkspace::Subtitles,
         out,
     );
+    super::subject::insert_props(
+        view,
+        is_subj,
+        insp_open && ws == StudioWorkspace::Subject,
+        out,
+    );
     super::frame::insert_props(
         view,
         is_frame,
@@ -150,6 +159,18 @@ pub fn insert_props(view: &View, out: &mut BTreeMap<String, Prop>) {
         view,
         is_cards,
         insp_open && ws == StudioWorkspace::Cards,
+        out,
+    );
+    super::asset2d::insert_props(
+        view,
+        is_a2d,
+        insp_open && ws == StudioWorkspace::Asset2d,
+        out,
+    );
+    super::projection::insert_props(
+        view,
+        is_proj,
+        insp_open && ws == StudioWorkspace::Projection,
         out,
     );
     insert_queue(view, is_q, insp_open && ws == StudioWorkspace::Queue, out);

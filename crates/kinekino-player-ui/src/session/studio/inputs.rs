@@ -11,7 +11,7 @@ pub(super) fn controlled_fields(view: &View) -> Vec<(&'static str, String)> {
     let fr = &st.snapshot;
     let sh = &st.short;
     let ca = &st.cards;
-    vec![
+    let mut fields = vec![
         ("studioExportPath", st.export.output_path.clone()),
         ("studioSkipStartInput", st.overview.skip_start_input.clone()),
         ("studioSkipEndInput", st.overview.skip_end_input.clone()),
@@ -51,7 +51,9 @@ pub(super) fn controlled_fields(view: &View) -> Vec<(&'static str, String)> {
         ("studioCardsProjIdInput", ca.project_id_input.clone()),
         ("studioCardsFramePath", ca.frame_path_input.clone()),
         ("studioCardsOutPath", ca.output_path_input.clone()),
-    ]
+    ];
+    fields.extend(super::inputs_pr2_4::controlled_fields(view));
+    fields
 }
 
 fn input_command(id: &str, v: String) -> Option<Command> {
@@ -92,7 +94,7 @@ fn input_command(id: &str, v: String) -> Option<Command> {
         "studioCardsProjIdInput" => Command::StudioCards(StudioCardsCommand::ProjIdChanged(v)),
         "studioCardsFramePath" => Command::StudioCards(StudioCardsCommand::FramePathChanged(v)),
         "studioCardsOutPath" => Command::StudioCards(StudioCardsCommand::OutPathChanged(v)),
-        _ => return None,
+        _ => return super::inputs_pr2_4::input_command(id, v),
     })
 }
 
@@ -140,7 +142,11 @@ pub(super) fn collect_inputs(
     inputs: &mut BTreeMap<&'static str, String>,
     out: &mut Vec<Command>,
 ) {
-    for id in INPUT_IDS {
+    for id in INPUT_IDS
+        .iter()
+        .copied()
+        .chain(super::inputs_pr2_4::INPUT_IDS_PR2_4.iter().copied())
+    {
         if let Ok(path) = path_of(document, id)
             && let Some(val) = document.input_values.get(&path)
             && inputs.get(id) != Some(val)

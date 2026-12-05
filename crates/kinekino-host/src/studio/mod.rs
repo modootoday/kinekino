@@ -1,6 +1,26 @@
 //! In-process Studio SDK execution configured by root flags (`--model-root`, `--job-root`,
-//! `--project-root`, `--proposal-root`, `--clip-project-root`, `--card-project-root`)
+//! `--project-root`, `--proposal-root`, `--clip-project-root`, `--card-project-root`,
+//! `--asset-project-root`, `--asset-build-config`, `--asset-build-config-sha256`, `--mock-inference`)
 //! without spawning a child process or touching `runner.rs`.
+mod asset2d;
+mod projection;
+mod subject;
+
+pub use asset2d::{
+    Asset2dLayerHostInput, Asset2dLayerHostMetric, Asset2dPreviewHostInput,
+    Asset2dPreviewHostResult, Asset2dPreviewView, Asset2dRecompositionHost, preview_asset2d,
+};
+pub use projection::{
+    ProjectionBundleFileHost, ProjectionDepthSourceHost, ProjectionPreviewHostInput,
+    ProjectionPreviewHostResult, ProjectionPreviewView, ProjectionValidationHostEntry,
+    preview_projection,
+};
+pub use subject::{
+    HostPixelBounds, HostPixelPoint, MaskStrokeHost, MaskStrokeToolHost, PreviewRasterHost,
+    RefineMaskHostInput, RefineMaskHostResult, refine_subject_mask,
+    render_subject_previews_from_paths,
+};
+
 use kinekino_player::application::api::{
     ApiError, ApplicationClient, ErrorCode, PlayerSdk, Request, Response,
 };
@@ -79,6 +99,75 @@ fn execute_configured(args: &[String], request: Request) -> Response {
         }
     } else {
         client
+    };
+
+    let has_asset_proj = flag(args, "--asset-project-root").is_some();
+    let cfg_path = flag(args, "--asset-build-config");
+    let cfg_sha = flag(args, "--asset-build-config-sha256");
+    if cfg_path.is_some() != cfg_sha.is_some() {
+        return Response::failure(
+            request_id,
+            ApiError::new(
+                ErrorCode::InvalidArgument,
+                "Asset build configuration requires both --asset-build-config and --asset-build-config-sha256",
+            ),
+        );
+    }
+    if cfg_path.is_some() && has_asset_proj {
+        return Response::failure(
+            request_id,
+            ApiError::new(
+                ErrorCode::InvalidArgument,
+                "Asset build configuration cannot be combined with --asset-project-root",
+            ),
+        );
+    }
+    let client = if let (Some(path), Some(sha)) = (cfg_path, cfg_sha) {
+        if !kinekino_player::domain::frame_capture::is_absolute_local_path(path) {
+            return Response::failure(
+                request_id,
+                ApiError::new(
+                    ErrorCode::InvalidArgument,
+                    "Asset build config must be an absolute local path without UNC or URL schemes",
+                ),
+            );
+        }
+        if !kinekino_player::domain::identifiers::valid_sha256(sha) {
+            return Response::failure(
+                request_id,
+                ApiError::new(
+                    ErrorCode::InvalidArgument,
+                    "Pinned asset build config SHA256 required",
+                ),
+            );
+        }
+        match infrastructure::asset_build_jobs::OpenedAssetBuildHost::open(Path::new(path), sha) {
+            Ok(host) => {
+                let direct = infrastructure::asset_build_jobs::DirectAssetBuilder::from_host(&host);
+                client
+                    .with_shared_asset_project_store(host.projects)
+                    .with_asset_artifact_inspector(host.artifacts)
+                    .with_asset_source_archives(host.sources)
+                    .with_asset_build(direct)
+            }
+            Err(error) => return Response::failure(request_id, error),
+        }
+    } else if let Some(root) = flag(args, "--asset-project-root") {
+        match infrastructure::asset_projects::AssetProjectFiles::open(Path::new(root)) {
+            Ok(store) => client.with_asset_project_store(store),
+            Err(error) => return Response::failure(request_id, error),
+        }
+    } else {
+        client
+    };
+
+    let mock_inference = args.iter().any(|arg| arg == "--mock-inference");
+    let client = if mock_inference {
+        client
+            .with_subject_segmentation(infrastructure::segment_subject::MockSubjectSegmentation)
+            .with_projection_packaging(infrastructure::projection::LocalProjectionPackager)
+    } else {
+        client.with_projection_packaging(projection::StudioProjectionNoMockPackager)
     };
 
     #[cfg(all(windows, feature = "card-review-export"))]

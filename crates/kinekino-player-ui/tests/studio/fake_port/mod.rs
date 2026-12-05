@@ -1,5 +1,7 @@
 //! Configurable `FakeStudioPort` double for Studio view and worker tests.
+mod pr2_2;
 mod pr2_3;
+mod pr2_4;
 mod state;
 
 pub use state::FakeStudioState;
@@ -9,6 +11,16 @@ use std::{
     sync::{Arc, Mutex, atomic::Ordering},
     time::Duration,
 };
+
+fn err_code(code: &str, message: &str) -> StudioError {
+    StudioError {
+        code: code.into(),
+        message: message.into(),
+        remediation: None,
+        retryable: false,
+        details: None,
+    }
+}
 
 pub struct FakeStudioPort(pub Arc<Mutex<FakeStudioState>>);
 
@@ -20,13 +32,9 @@ impl StudioPort for FakeStudioPort {
         &self,
         _media_path: Option<&str>,
     ) -> Result<DetectSegmentsOutcome, StudioError> {
-        Err(StudioError {
-            code: "unsupported".into(),
-            message: "Command requires an unavailable application adapter".into(),
-            remediation: None,
-            retryable: false,
-            details: None,
-        })
+        Err(StudioError::unsupported(
+            "Command requires an unavailable application adapter",
+        ))
     }
     fn list_jobs(&self, _limit: usize) -> Result<JobListSnapshot, StudioError> {
         let (delay, call_idx, caps, jobs) = {
@@ -60,13 +68,7 @@ impl StudioPort for FakeStudioPort {
             .iter()
             .find(|j| j.summary.job_id == job_id)
             .cloned()
-            .ok_or_else(|| StudioError {
-                code: "not_found".into(),
-                message: "Job not found".into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            })
+            .ok_or_else(|| err_code("not_found", "Job not found"))
     }
     fn cancel_job(&self, job_id: &str, expected_attempt: u64) -> Result<JobDetail, StudioError> {
         let mut st = self.0.lock().unwrap();
@@ -121,13 +123,7 @@ impl StudioPort for FakeStudioPort {
             .iter()
             .find(|m| m.summary.model_id == model_id && m.summary.revision == revision)
             .cloned()
-            .ok_or_else(|| StudioError {
-                code: "not_found".into(),
-                message: "Model not found".into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            })
+            .ok_or_else(|| err_code("not_found", "Model not found"))
     }
     fn verify_model(
         &self,
@@ -146,13 +142,10 @@ impl StudioPort for FakeStudioPort {
         if fail {
             m.integrity_status = "not_matched".into();
             m.files[0].state = "hash_mismatch".into();
-            return Err(StudioError {
-                code: "needs_input".into(),
-                message: "Declared model files did not match; review integrity report".into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            });
+            return Err(err_code(
+                "needs_input",
+                "Declared model files did not match; review integrity report",
+            ));
         }
         m.integrity_status = "matched_at_verification".into();
         m.files[0].state = "matched".into();
@@ -166,13 +159,7 @@ impl StudioPort for FakeStudioPort {
     ) -> Result<ProjectExportSummary, StudioError> {
         let st = self.0.lock().unwrap();
         if st.project.project_id != project_id {
-            return Err(StudioError {
-                code: "not_found".into(),
-                message: "Project not found".into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            });
+            return Err(err_code("not_found", "Project not found"));
         }
         Ok(st.project.clone())
     }
@@ -299,15 +286,10 @@ impl StudioPort for FakeStudioPort {
             });
         }
         if req.edits.is_empty() || req.edits.iter().any(|(_, t)| t.trim().is_empty()) {
-            return Err(StudioError {
-                code: "invalid_argument".into(),
-                message:
-                    "Draft requires bounded text and unique references to existing source cues"
-                        .into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            });
+            return Err(err_code(
+                "invalid_argument",
+                "Draft requires bounded text and unique references to existing source cues",
+            ));
         }
         let p = st
             .proposals
@@ -341,80 +323,19 @@ impl StudioPort for FakeStudioPort {
         target_source_revision: u64,
         expected_revision: u64,
     ) -> Result<ProposalAcceptanceSummary, StudioError> {
-        let mut st = self.0.lock().unwrap();
-        if let Some(res) = pr2_3::accept_any_proposal(
-            &mut st,
+        pr2_2::accept_proposal(
+            &mut self.0.lock().unwrap(),
             proposal_id,
             target_source_revision,
             expected_revision,
-        ) {
-            return res;
-        }
-        let p = st
-            .proposals
-            .iter_mut()
-            .find(|p| p.proposal_id == proposal_id)
-            .unwrap();
-        if p.draft_revision != expected_revision {
-            return Err(StudioError {
-                code: "revision_conflict".into(),
-                message: "Proposal revision changed; inspect before editing or accepting".into(),
-                remediation: None,
-                retryable: true,
-                details: None,
-            });
-        }
-        let output_revision = p.draft_revision + 1;
-        let acc = ProposalAcceptanceSummary {
-            proposal_id: p.proposal_id.clone(),
-            draft_revision: p.draft_revision,
-            source_id: p.source_id.clone(),
-            source_revision: target_source_revision,
-            source_sha256: p.source_sha256.clone(),
-            output_revision,
-            automatic_application_enabled: false,
-        };
-        p.draft_revision = output_revision;
-        p.acceptance = Some(acc.clone());
-        Ok(acc)
+        )
     }
 
     fn export_accepted_subtitles(
         &self,
         req: &ExportAcceptedSubtitlesRequest,
     ) -> Result<ExportAcceptedSubtitlesReceipt, StudioError> {
-        let mut st = self.0.lock().unwrap();
-        let has_sub_ms = st
-            .proposals
-            .iter()
-            .find(|p| p.proposal_id == req.proposal_id)
-            .is_some_and(|p| {
-                p.items.iter().any(|i| {
-                    i.start_us.is_some_and(|u| u % 1000 != 0)
-                        || i.end_us.is_some_and(|u| u % 1000 != 0)
-                })
-            });
-        let losses = if has_sub_ms && req.output_format != SubtitleFormatKind::Ass {
-            vec![SubtitleLossItem {
-                code: "timestamp_precision_reduced".into(),
-                message: "SRT/VTT timestamps truncate microseconds to milliseconds".into(),
-            }]
-        } else {
-            vec![]
-        };
-        if !losses.is_empty() && !req.allow_loss {
-            return Err(StudioError::needs_input_losses("Review losses", &losses));
-        }
-        st.export_subtitles_calls.push(req.clone());
-        Ok(ExportAcceptedSubtitlesReceipt {
-            output_path: req.output_path.clone(),
-            output_format: req.output_format,
-            output_sha256: "6".repeat(64),
-            output_bytes: 42,
-            cue_count: 1,
-            losses,
-            overwrite: false,
-        })
+        pr2_2::export_accepted_subtitles(&mut self.0.lock().unwrap(), req)
     }
 
     fn read_subtitle_preview(&self, _path: &str, _max_bytes: usize) -> Result<String, StudioError> {
@@ -451,13 +372,7 @@ impl StudioPort for FakeStudioPort {
             .iter()
             .find(|p| p.document_id == document_id)
             .cloned()
-            .ok_or_else(|| StudioError {
-                code: "not_found".into(),
-                message: "Clip project not found".into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            })
+            .ok_or_else(|| err_code("not_found", "Clip project not found"))
     }
     fn save_clip_project(
         &self,
@@ -548,13 +463,7 @@ impl StudioPort for FakeStudioPort {
             .iter()
             .find(|p| p.document_id == document_id)
             .cloned()
-            .ok_or_else(|| StudioError {
-                code: "not_found".into(),
-                message: "Card project not found".into(),
-                remediation: None,
-                retryable: false,
-                details: None,
-            })
+            .ok_or_else(|| err_code("not_found", "Card project not found"))
     }
     fn save_card_project(
         &self,
@@ -578,5 +487,60 @@ impl StudioPort for FakeStudioPort {
         }
         st.export_cards_calls.push(req.clone());
         Ok(st.jobs[0].clone())
+    }
+    fn segment_subject(
+        &self,
+        req: &SegmentSubjectRequestDto,
+    ) -> Result<SegmentSubjectReceiptDto, StudioError> {
+        pr2_4::segment_subject(&mut self.0.lock().unwrap(), req)
+    }
+    fn refine_subject_mask(
+        &self,
+        req: &RefineSubjectMaskRequest,
+    ) -> Result<SubjectMaskPreviewReceipt, StudioError> {
+        pr2_4::refine_subject_mask(&mut self.0.lock().unwrap(), req)
+    }
+    fn preview_asset2d(
+        &self,
+        req: &PreviewAsset2dRequest,
+    ) -> Result<PreviewAsset2dReceipt, StudioError> {
+        pr2_4::preview_asset2d(&mut self.0.lock().unwrap(), req)
+    }
+    fn inspect_asset_project(
+        &self,
+        doc_id: &str,
+        _rev: Option<u64>,
+    ) -> Result<AssetProjectSummary, StudioError> {
+        pr2_4::inspect_asset_project(&self.0.lock().unwrap(), doc_id)
+    }
+    fn save_asset_project(
+        &self,
+        req: &SaveAssetProjectRequest,
+    ) -> Result<AssetProjectSummary, StudioError> {
+        pr2_4::save_asset_project(&mut self.0.lock().unwrap(), req)
+    }
+    fn build_assets_direct(
+        &self,
+        req: &BuildAssetsRequestDto,
+    ) -> Result<BuildAssetsReceiptDto, StudioError> {
+        pr2_4::build_assets_direct(&mut self.0.lock().unwrap(), req)
+    }
+    fn submit_build_assets_job(
+        &self,
+        req: &BuildAssetsRequestDto,
+    ) -> Result<JobDetail, StudioError> {
+        pr2_4::submit_build_assets_job(&mut self.0.lock().unwrap(), req)
+    }
+    fn preview_projection(
+        &self,
+        req: &PreviewProjectionRequest,
+    ) -> Result<PreviewProjectionReceipt, StudioError> {
+        pr2_4::preview_projection(&mut self.0.lock().unwrap(), req)
+    }
+    fn package_projection(
+        &self,
+        req: &PackageProjectionRequestDto,
+    ) -> Result<PackageProjectionReceiptDto, StudioError> {
+        pr2_4::package_projection(&mut self.0.lock().unwrap(), req)
     }
 }

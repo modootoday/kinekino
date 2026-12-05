@@ -1,4 +1,5 @@
 //! Local PNG subject segmentation adapter backed by `MockBackend` (PR 1-1 explicit SDK/test path).
+pub mod refine;
 use crate::{
     application::{
         api::{ApiError, ErrorCode},

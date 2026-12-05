@@ -6,6 +6,7 @@ mod controller;
 mod keys;
 mod menu;
 mod port;
+mod preview_texture;
 mod session;
 mod source;
 mod styles;
@@ -20,11 +21,16 @@ pub use controller::{
 };
 pub use keys::{shortcut, shortcut_event};
 pub use menu::{CONTEXT_MENU_SIZE, ContextPlacement, context_anchor, context_layout};
-pub use session::{
-    Command, Mockup, Session, StudioCardsCommand, StudioFrameCommand, StudioShortCommand, VIEWPORT,
-    activate, clock, meari_props, path_of,
+pub use preview_texture::{
+    STUDIO_ASSET2D_CANVAS_ID, STUDIO_PROJECTION_CANVAS_ID, STUDIO_SUBJECT_CANVAS_ID,
+    StudioPreviewTexture,
 };
-pub use source::studio::StudioView;
+pub use session::{
+    Command, Mockup, Session, StudioAsset2dCommand, StudioCardsCommand, StudioFrameCommand,
+    StudioProjectionCommand, StudioShortCommand, StudioSubjectCommand, VIEWPORT, activate, clock,
+    meari_props, path_of,
+};
+pub use source::studio::{ProjectionDepthSourceKind, StudioView, SubjectUiTool};
 pub use source::{PRODUCT, PlaylistItem, View};
 pub use styles::prepare as prepare_styles;
 pub use texture::{

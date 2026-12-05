@@ -4,6 +4,7 @@ mod correction_views;
 mod fake_port;
 mod frame_views;
 mod nav_focus;
+mod pr2_4;
 mod short_views;
 mod subtitles_views;
 #[path = "../support/mod.rs"]

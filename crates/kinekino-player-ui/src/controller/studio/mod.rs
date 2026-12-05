@@ -1,11 +1,14 @@
 //! Studio controller state machine: navigation, worker replies, and real workspaces.
+mod asset2d;
 mod cards;
 mod export;
 mod frame;
 mod models;
 mod overview;
+mod projection;
 mod queue;
 mod short;
+mod subject;
 mod subtitles;
 mod worker;
 
@@ -29,6 +32,14 @@ pub enum StudioFilePick {
     SnapshotOut,
     CardsFrameIn,
     CardsReviewPngOut,
+    SubjectSourceIn,
+    SubjectMaskOut,
+    Asset2dSourceIn,
+    Asset2dMaskIn,
+    ProjRgbIn,
+    ProjMaskIn,
+    ProjDepthIn,
+    ProjOutDir,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,8 +84,11 @@ impl<E: Engine> Controller<E> {
                     return false;
                 };
                 subtitles::file_picked(self, other, path)
+                    || subject::file_picked(self, other, p)
                     || frame::file_picked(self, other, p)
                     || cards::file_picked(self, other, p)
+                    || asset2d::file_picked(self, other, p)
+                    || projection::file_picked(self, other, p)
             }
         }
     }
@@ -90,6 +104,9 @@ impl<E: Engine> Controller<E> {
                 Some(None)
             }
             Command::StudioCards(cmd) => Some(cards::apply(self, cmd)),
+            Command::StudioSubject(cmd) => Some(subject::apply(self, cmd)),
+            Command::StudioAsset2d(cmd) => Some(asset2d::apply(self, cmd)),
+            Command::StudioProjection(cmd) => Some(projection::apply(self, cmd)),
             Command::EnterStudio => {
                 self.view.studio.open = true;
                 self.view.studio.inspector_open = true;
@@ -109,6 +126,7 @@ impl<E: Engine> Controller<E> {
                 match ws {
                     StudioWorkspace::Overview => overview::sync_overview_skip(self),
                     StudioWorkspace::Subtitles => subtitles::on_open(self),
+                    StudioWorkspace::Subject => subject::on_open(self),
                     StudioWorkspace::Short => short::on_open(self),
                     StudioWorkspace::Cards => cards::on_open(self),
                     StudioWorkspace::Queue if !self.view.studio.queue.loaded => {
@@ -257,6 +275,15 @@ impl<E: Engine> Controller<E> {
                 continue;
             };
             let Some(reply) = cards::handle_reply(self, reply) else {
+                continue;
+            };
+            let Some(reply) = subject::handle_reply(self, reply) else {
+                continue;
+            };
+            let Some(reply) = asset2d::handle_reply(self, reply) else {
+                continue;
+            };
+            let Some(reply) = projection::handle_reply(self, reply) else {
                 continue;
             };
             match reply {

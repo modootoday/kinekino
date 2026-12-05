@@ -1,16 +1,22 @@
 //! Studio Meari 0.3 view model, button inventory, and TSX/props composition.
+pub mod asset2d;
 pub mod cards;
 pub mod frame;
 pub mod layout;
+pub mod projection;
 pub mod props;
 pub mod props_catalog;
 pub mod short;
+pub mod subject;
 pub mod subtitles;
 pub mod views;
 
+pub use asset2d::StudioAsset2dView;
 pub use cards::StudioCardsView;
 pub use frame::StudioFrameView;
+pub use projection::{ProjectionDepthSourceKind, StudioProjectionView};
 pub use short::StudioShortView;
+pub use subject::{StudioSubjectView, SubjectUiTool};
 pub use subtitles::StudioSubtitlesView;
 
 use kinekino_core::studio::{
@@ -246,7 +252,7 @@ impl Default for StudioExportView {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StudioView {
     pub open: bool,
     pub workspace: StudioWorkspace,
@@ -256,9 +262,12 @@ pub struct StudioView {
     pub capabilities: StudioCapabilities,
     pub overview: StudioOverviewView,
     pub subtitles: StudioSubtitlesView,
+    pub subject: StudioSubjectView,
     pub snapshot: StudioFrameView,
     pub short: StudioShortView,
     pub cards: StudioCardsView,
+    pub asset2d: StudioAsset2dView,
+    pub projection: StudioProjectionView,
     pub queue: StudioQueueView,
     pub models: StudioModelsView,
     pub export: StudioExportView,
@@ -275,9 +284,12 @@ impl Default for StudioView {
             capabilities: StudioCapabilities::default(),
             overview: StudioOverviewView::default(),
             subtitles: StudioSubtitlesView::default(),
+            subject: StudioSubjectView::default(),
             snapshot: StudioFrameView::default(),
             short: StudioShortView::default(),
             cards: StudioCardsView::default(),
+            asset2d: StudioAsset2dView::default(),
+            projection: StudioProjectionView::default(),
             queue: StudioQueueView::default(),
             models: StudioModelsView::default(),
             export: StudioExportView::default(),
@@ -287,12 +299,15 @@ impl Default for StudioView {
 
 pub fn prop_types() -> String {
     format!(
-        "{}{}{}{}{}",
+        "{}{}{}{}{}{}{}{}",
         props::prop_types(),
         subtitles::prop_types(),
+        subject::prop_types(),
         frame::prop_types(),
         short::prop_types(),
-        cards::prop_types()
+        cards::prop_types(),
+        asset2d::prop_types(),
+        projection::prop_types()
     )
 }
 
@@ -301,12 +316,20 @@ pub fn state_hooks() -> String {
     for id in STUDIO_BUTTONS
         .iter()
         .chain(STUDIO_SUBTITLE_BUTTONS.iter())
+        .chain(subject::BUTTONS.iter())
         .chain(frame::BUTTONS.iter())
         .chain(short::BUTTONS.iter())
         .chain(cards::BUTTONS.iter())
+        .chain(asset2d::BUTTONS.iter())
+        .chain(projection::BUTTONS.iter())
     {
         s.push_str(&format!(
             "  const [{id}Count, set{id}Count] = useState(0);\n"
+        ));
+    }
+    for i in 0..asset2d::STUDIO_ASSET2D_LAYERS {
+        s.push_str(&format!(
+            "  const [studioAsset2dLayerRow{i}Count, setstudioAsset2dLayerRow{i}Count] = useState(0);\n  const [studioAsset2dLayerVis{i}Count, setstudioAsset2dLayerVis{i}Count] = useState(0);\n  const [studioAsset2dLayerLock{i}Count, setstudioAsset2dLayerLock{i}Count] = useState(0);\n"
         ));
     }
     for i in 0..STUDIO_JOB_ROWS {

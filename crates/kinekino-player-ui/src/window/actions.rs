@@ -239,6 +239,13 @@ pub(crate) fn pick_studio_file(
     req: &crate::controller::StudioFilePickRequest,
 ) -> Option<std::path::PathBuf> {
     use crate::controller::StudioFilePick;
+    if req.purpose == StudioFilePick::ProjOutDir {
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(dir) = req.default_dir.as_deref().filter(|d| !d.is_empty()) {
+            dialog = dialog.set_directory(dir);
+        }
+        return dialog.pick_folder();
+    }
     let (label, exts): (&str, &[&str]) = match req.purpose {
         StudioFilePick::ExportOutput => ("kinekino 프로젝트 내보내기", &["json"]),
         StudioFilePick::SpeechTranscriptIn => ("트랜스크립트 JSON", &["json"]),
@@ -250,7 +257,15 @@ pub(crate) fn pick_studio_file(
         | StudioFilePick::SnapshotSourceIn
         | StudioFilePick::SnapshotOut
         | StudioFilePick::CardsFrameIn
-        | StudioFilePick::CardsReviewPngOut => ("PNG 이미지", &["png"]),
+        | StudioFilePick::CardsReviewPngOut
+        | StudioFilePick::SubjectSourceIn
+        | StudioFilePick::SubjectMaskOut
+        | StudioFilePick::Asset2dSourceIn
+        | StudioFilePick::Asset2dMaskIn
+        | StudioFilePick::ProjRgbIn
+        | StudioFilePick::ProjMaskIn
+        | StudioFilePick::ProjDepthIn => ("PNG 이미지", &["png"]),
+        StudioFilePick::ProjOutDir => unreachable!(),
     };
     let mut dialog = rfd::FileDialog::new().add_filter(label, exts);
     if !req.default_name.is_empty() {

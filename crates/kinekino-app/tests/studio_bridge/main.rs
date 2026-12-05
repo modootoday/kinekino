@@ -1,5 +1,6 @@
 //! RED->GREEN adapter contract tests for `kinekino_app::StudioBridge` against real temp SDK roots.
 mod bundle_roundtrip;
+mod pr2_4;
 mod production;
 
 use kinekino_app::{StudioBridge, StudioRoots};

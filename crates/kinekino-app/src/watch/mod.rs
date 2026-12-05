@@ -50,7 +50,8 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
             | "--project-root"
             | "--proposal-root"
             | "--clip-project-root"
-            | "--card-project-root" => {
+            | "--card-project-root"
+            | "--asset-project-root" => {
                 i += 1;
                 let Some(p) = args.get(i).map(PathBuf::from) else {
                     return usage(&format!("{arg} needs a directory path"));
@@ -62,9 +63,25 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
                     "--proposal-root" => roots.proposal_root = Some(p),
                     "--clip-project-root" => roots.clip_project_root = Some(p),
                     "--card-project-root" => roots.card_project_root = Some(p),
+                    "--asset-project-root" => roots.asset_project_root = Some(p),
                     _ => {}
                 }
             }
+            "--asset-build-config" => {
+                i += 1;
+                let Some(p) = args.get(i).map(PathBuf::from) else {
+                    return usage("--asset-build-config needs a file path");
+                };
+                roots.asset_build_config = Some(p);
+            }
+            "--asset-build-config-sha256" => {
+                i += 1;
+                let Some(sha) = args.get(i) else {
+                    return usage("--asset-build-config-sha256 needs a sha256 hex digest");
+                };
+                roots.asset_build_config_sha256 = Some(sha.to_owned());
+            }
+            "--mock-inference" => roots.mock_inference = true,
             "--job-endpoint" => {
                 i += 1;
                 let Some(ep) = args.get(i) else {

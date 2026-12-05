@@ -3,6 +3,7 @@ use crate::controller::{Controller, Effect, Engine};
 use crate::session::Session;
 use crate::texture::{Latched, VideoTexture};
 pub mod actions;
+mod canvas;
 mod caption;
 mod context;
 mod drop;
@@ -106,6 +107,7 @@ impl<E: Engine> Shared<E> {
         }
         self.dirty
             || self.capture.is_some()
+            || self.texture.has_pending_studio(&self.controller.view)
             || (has_stage && (self.ready || self.texture.uploads() == 0))
     }
 
@@ -140,6 +142,7 @@ impl<E: Engine> Shared<E> {
                 if fresh {
                     typing::to_top(doc);
                 }
+                texture.sync_studio(doc, view)?;
                 if let Some(target) = video_target {
                     let mut surface = Latched {
                         inner: engine,
@@ -214,6 +217,7 @@ struct App<E: Engine> {
     resized_to: Option<edges::Rect>,
     /// Last press on the caption row, for double-click maximize.
     caption_press: Option<Instant>,
+    canvas_drag: canvas::CanvasDrag,
     #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
     presence: presence::Presence,
 }
@@ -428,7 +432,7 @@ impl<E: Engine> ApplicationHandler for App<E> {
             self.tick(event_loop);
             return;
         }
-        if self.pointer_press(&event) {
+        if self.pointer_press(&event) || self.canvas_event(&event) {
             self.tick(event_loop);
             return;
         }
@@ -551,6 +555,7 @@ pub fn run<E: Engine>(mut controller: Controller<E>, options: Options) -> Result
             #[cfg(all(unix, not(target_os = "macos")))]
             resized_to: None,
             caption_press: None,
+            canvas_drag: Default::default(),
             #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
             presence: presence::Presence::default(),
         };
