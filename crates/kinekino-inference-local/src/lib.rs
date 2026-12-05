@@ -23,7 +23,7 @@ pub use pack_process::ProcessPackRunner;
 pub use port::{PackExecSpec, PackRunner};
 pub use vision::{
     LocalDepthBackend, LocalPackConfig, LocalSegmentBackend, LocalVisionConfig, build_local_pack,
-    probe_local_pack, register_local_packs,
+    probe_all_local_packs, probe_local_pack, register_local_packs,
 };
 pub use whisper::{
     LOCAL_CAPS, WhisperCliBackend, WhisperConfig, parse_whisper_json, register_whisper_cli,

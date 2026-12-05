@@ -424,26 +424,47 @@ pub fn probe_local_pack(config: &LocalPackConfig) -> Availability {
     }
 }
 
+pub fn probe_all_local_packs(config: &LocalPackConfig) -> Availability {
+    let mut any = false;
+    let mut missing = Vec::new();
+    let mut check = |avail: Availability| {
+        any = true;
+        if let Availability::Missing(r) = avail {
+            missing.push(r);
+        }
+    };
+    if let Some(w) = &config.whisper {
+        check(WhisperCliBackend::availability(w));
+    }
+    if let Some(s) = &config.segment {
+        check(LocalSegmentBackend::availability(s));
+    }
+    if let Some(d) = &config.depth {
+        check(LocalDepthBackend::availability(d));
+    }
+    if !any {
+        Availability::Missing("no local packs configured".into())
+    } else if missing.is_empty() {
+        Availability::Available
+    } else {
+        Availability::Missing(missing.join("; "))
+    }
+}
+
 pub fn build_local_pack(config: &LocalPackConfig) -> Result<LocalPackBackend, InferenceError> {
     if configured_tasks(config).is_empty() {
         return Err(InferenceError::InvalidInput(
             "no local packs configured".into(),
         ));
     }
-    let avail = available_local_packs(config);
-    let active = if configured_tasks(&avail).is_empty() {
-        config
-    } else {
-        &avail
-    };
     let mut adapters: Vec<Box<dyn LocalTaskAdapter>> = Vec::new();
-    if let Some(w) = &active.whisper {
+    if let Some(w) = &config.whisper {
         adapters.push(Box::new(WhisperCliBackend::new(w.clone())));
     }
-    if let Some(s) = &active.segment {
+    if let Some(s) = &config.segment {
         adapters.push(Box::new(LocalSegmentBackend::new(s.clone())));
     }
-    if let Some(d) = &active.depth {
+    if let Some(d) = &config.depth {
         adapters.push(Box::new(LocalDepthBackend::new(d.clone())));
     }
     LocalPackBackend::new(adapters)
@@ -462,7 +483,7 @@ pub fn register_local_packs(reg: &mut InferenceRegistry, config: LocalPackConfig
         reg,
         caps,
         Role::Fallback,
-        move || probe_local_pack(&probe_cfg),
+        move || probe_all_local_packs(&probe_cfg),
         move |_settings| build_local_pack(&active),
     );
 }

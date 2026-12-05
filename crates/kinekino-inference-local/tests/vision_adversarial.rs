@@ -4,18 +4,20 @@
 //! 3. Mixed-availability `LocalPackConfig` registration/probing/building.
 //! 4. RIFF/WAVE chunk walker & bounds checks in `WhisperCliBackend` and `inspect_wav`.
 
-use kinekino_core::port::registry::{Availability, Policy, Rejection};
+use kinekino_core::port::registry::{Availability, Policy, Registration, Rejection, Role};
 use kinekino_core::port::{Adapter, OsId, TargetPlatform};
+use kinekino_inference::mock::MockBackend;
 use kinekino_inference::port::Output;
-use kinekino_inference::registry::inference_registry;
+use kinekino_inference::registry::{DynInference, everywhere, inference_registry};
+use kinekino_inference::settings::InferenceSettings;
 use kinekino_inference::{
     DepthKind, InferenceBackend, InferenceCaps, InferenceError, InferenceKind, InferenceRequest,
     Task,
 };
 use kinekino_inference_local::{
     LocalDepthBackend, LocalPackConfig, LocalSegmentBackend, LocalVisionConfig, PackExecSpec,
-    PackRunner, WhisperCliBackend, WhisperConfig, build_local_pack, inspect_wav, probe_local_pack,
-    register_local_packs,
+    PackRunner, WhisperCliBackend, WhisperConfig, build_local_pack, inspect_wav,
+    probe_all_local_packs, probe_local_pack, register_local_packs,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -385,10 +387,27 @@ fn mixed_availability_local_pack_exposes_available_subset() {
         depth: None,
     };
     assert_eq!(probe_local_pack(&mixed), Availability::Available);
-    let backend = build_local_pack(&mixed).expect("available subset builds");
+    assert!(matches!(
+        probe_all_local_packs(&mixed),
+        Availability::Missing(_)
+    ));
+    let mut backend = build_local_pack(&mixed).expect("mixed config builds");
     assert_eq!(
         backend.capabilities(),
-        InferenceCaps::of(&[Task::Transcribe])
+        InferenceCaps::of(&[Task::Transcribe, Task::SegmentSubject])
+    );
+    let missing_seg_err = backend
+        .run(
+            &InferenceRequest::SegmentSubject {
+                model: "m".into(),
+                image: valid_gray8_png(),
+            },
+            &|| false,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(missing_seg_err, InferenceError::Unavailable(_)),
+        "expected Unavailable for missing sub-pack, got {missing_seg_err:?}"
     );
 
     let linux = TargetPlatform {
@@ -443,6 +462,71 @@ fn mixed_availability_local_pack_exposes_available_subset() {
 }
 
 #[test]
+fn post_registration_subpack_removal_falls_back_to_hf_cloud() {
+    let dir = TempDir::new("post-reg-remove");
+    let seg_model = dir.dir.join("seg.onnx");
+    std::fs::write(&seg_model, b"seg").unwrap();
+    let mut seg_cfg = dir.vision_cfg();
+    seg_cfg.model = seg_model.clone();
+
+    let mut reg = inference_registry();
+    let seg_caps = InferenceCaps::of(&[Task::SegmentSubject]);
+    reg.register(Registration::new(
+        InferenceKind::HfCloud,
+        seg_caps,
+        everywhere(Role::Fallback),
+        || Availability::Available,
+        move |_| Ok(Box::new(MockBackend::with_caps(seg_caps)) as Box<DynInference>),
+    ));
+    register_local_packs(
+        &mut reg,
+        LocalPackConfig {
+            whisper: Some(dir.whisper_cfg()),
+            segment: Some(seg_cfg),
+            depth: None,
+        },
+    );
+
+    // Delete seg.onnx after registration while keeping whisper model present.
+    std::fs::remove_file(&seg_model).unwrap();
+
+    let linux = TargetPlatform {
+        os: OsId::Linux,
+        display: None,
+    };
+    let policy = Policy::Prefer(InferenceKind::LocalPack);
+    let explain = reg.explain(linux, seg_caps, policy);
+    assert_eq!(
+        explain.selected.map(|s| s.kind),
+        Some(InferenceKind::HfCloud)
+    );
+    let rejected = explain
+        .considered
+        .iter()
+        .find(|c| c.kind == InferenceKind::LocalPack)
+        .and_then(|c| c.rejection.as_ref());
+    assert!(
+        matches!(rejected, Some(Rejection::NotAvailable(_))),
+        "{rejected:?}"
+    );
+
+    let (sel, mut backend) = reg
+        .select_and_build(linux, seg_caps, policy, &InferenceSettings::default())
+        .expect("select_and_build falls back to HfCloud");
+    assert_eq!(sel.kind, InferenceKind::HfCloud);
+    let resp = backend
+        .run(
+            &InferenceRequest::SegmentSubject {
+                model: "m".into(),
+                image: valid_gray8_png(),
+            },
+            &|| false,
+        )
+        .expect("fallback backend succeeds");
+    assert_eq!(resp.output.task(), Task::SegmentSubject);
+}
+
+#[test]
 fn wav_chunk_walker_handles_junk_float_zero_stub_and_truncation() {
     let dir = TempDir::new("wav");
     let calls = Arc::new(AtomicUsize::new(0));
@@ -461,14 +545,12 @@ fn wav_chunk_walker_handles_junk_float_zero_stub_and_truncation() {
     let mut stub = vec![0u8; 44];
     stub[..4].copy_from_slice(b"RIFF");
     stub[8..16].copy_from_slice(b"WAVEfmt ");
+    let tx = |audio: Vec<u8>| InferenceRequest::Transcribe {
+        model: "m".into(),
+        audio,
+    };
     assert!(matches!(
-        whisper.run(
-            &InferenceRequest::Transcribe {
-                model: "m".into(),
-                audio: stub.clone(),
-            },
-            &|| false,
-        ),
+        whisper.run(&tx(stub.clone()), &|| false),
         Err(InferenceError::InvalidInput(_))
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -483,13 +565,7 @@ fn wav_chunk_walker_handles_junk_float_zero_stub_and_truncation() {
     assert_eq!(info.sample_rate, 16_000);
     assert!((info.duration_secs - 1.0).abs() < 1e-6);
     whisper
-        .run(
-            &InferenceRequest::Transcribe {
-                model: "m".into(),
-                audio: junk_wav,
-            },
-            &|| false,
-        )
+        .run(&tx(junk_wav), &|| false)
         .expect("JUNK-prefixed WAV must pass preflight");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
@@ -508,13 +584,7 @@ fn wav_chunk_walker_handles_junk_float_zero_stub_and_truncation() {
         Err(InferenceError::InvalidInput(_))
     ));
     assert!(matches!(
-        whisper.run(
-            &InferenceRequest::Transcribe {
-                model: "m".into(),
-                audio: trunc_wav,
-            },
-            &|| false,
-        ),
+        whisper.run(&tx(trunc_wav), &|| false),
         Err(InferenceError::InvalidInput(_))
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
