@@ -23,6 +23,27 @@ pub enum StudioSlot {
     CorrExport,
     ConvPreview,
     ConvRun,
+    FrameCapture,
+    FrameInspectPng,
+    SnapshotExport,
+    ShortPresets,
+    ShortClipInspect,
+    ShortClipSave,
+    ShortRenderJob,
+    ShortRecList,
+    ShortRecInspect,
+    ShortRecMutate,
+    ShortBatchInspect,
+    ShortBatchMutate,
+    CardsList,
+    CardsInspect,
+    CardsMutate,
+    CardsProjInspect,
+    CardsProjSave,
+    CardsTemplates,
+    CardsInspectPng,
+    CardsReviewPng,
+    CardsExportJob,
 }
 
 pub enum StudioReply {
@@ -43,6 +64,24 @@ pub enum StudioReply {
     CorrExported(Result<ExportAcceptedSubtitlesReceipt, StudioError>),
     ConvPreview(Result<ConvertSubtitlesPreview, StudioError>),
     ConvReceipt(Result<ConvertSubtitlesReceipt, StudioError>),
+    FrameCaptured(Result<CapturedFrameReceipt, StudioError>),
+    FramePngInspected(Result<PngSourceInfo, StudioError>),
+    SnapshotExported(Result<ExportSnapshotReceipt, StudioError>),
+    ShortPresets(Result<Vec<ClipPresetOption>, StudioError>),
+    ShortClipProject(Result<ClipProjectSummary, StudioError>),
+    ShortRendered(Result<JobDetail, StudioError>),
+    ShortRecList(Result<CorrectionProposalList, StudioError>),
+    ShortRecDetail(Result<HighlightProposalDetail, StudioError>),
+    ShortRecAccepted(Result<ProposalAcceptanceSummary, StudioError>),
+    ShortBatch(Result<JobBatchSnapshot, StudioError>),
+    CardsList(Result<CorrectionProposalList, StudioError>),
+    CardsDetail(Result<CardsProposalDetail, StudioError>),
+    CardsAccepted(Result<ProposalAcceptanceSummary, StudioError>),
+    CardsProject(Result<CardProjectSummary, StudioError>),
+    CardsTemplates(Result<Vec<CardTemplateOption>, StudioError>),
+    CardsPngInspected(Result<PngSourceInfo, StudioError>),
+    CardsReviewPng(Result<CardReviewPngReceipt, StudioError>),
+    CardsExportJob(Result<JobDetail, StudioError>),
 }
 
 enum WorkerOutcome {
@@ -154,6 +193,32 @@ impl StudioWorker {
             StudioSlot::CorrExport => StudioReply::CorrExported(Err(err)),
             StudioSlot::ConvPreview => StudioReply::ConvPreview(Err(err)),
             StudioSlot::ConvRun => StudioReply::ConvReceipt(Err(err)),
+            StudioSlot::FrameCapture => StudioReply::FrameCaptured(Err(err)),
+            StudioSlot::FrameInspectPng => StudioReply::FramePngInspected(Err(err)),
+            StudioSlot::SnapshotExport => StudioReply::SnapshotExported(Err(err)),
+            StudioSlot::ShortPresets => StudioReply::ShortPresets(Err(err)),
+            StudioSlot::ShortClipInspect | StudioSlot::ShortClipSave => {
+                StudioReply::ShortClipProject(Err(err))
+            }
+            StudioSlot::ShortRenderJob => StudioReply::ShortRendered(Err(err)),
+            StudioSlot::ShortRecList => StudioReply::ShortRecList(Err(err)),
+            StudioSlot::ShortRecInspect | StudioSlot::ShortRecMutate => {
+                StudioReply::ShortRecDetail(Err(err))
+            }
+            StudioSlot::ShortBatchInspect | StudioSlot::ShortBatchMutate => {
+                StudioReply::ShortBatch(Err(err))
+            }
+            StudioSlot::CardsList => StudioReply::CardsList(Err(err)),
+            StudioSlot::CardsInspect | StudioSlot::CardsMutate => {
+                StudioReply::CardsDetail(Err(err))
+            }
+            StudioSlot::CardsProjInspect | StudioSlot::CardsProjSave => {
+                StudioReply::CardsProject(Err(err))
+            }
+            StudioSlot::CardsTemplates => StudioReply::CardsTemplates(Err(err)),
+            StudioSlot::CardsInspectPng => StudioReply::CardsPngInspected(Err(err)),
+            StudioSlot::CardsReviewPng => StudioReply::CardsReviewPng(Err(err)),
+            StudioSlot::CardsExportJob => StudioReply::CardsExportJob(Err(err)),
         }
     }
 

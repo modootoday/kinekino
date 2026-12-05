@@ -30,10 +30,14 @@ pub const VIDEO_ID: &str = "video";
 pub const STUDIO_VIDEO_ID: &str = "studioVideo";
 /// Element id the Studio Subtitles (`SUB`) source gives its stage video box.
 pub const STUDIO_SUBTITLES_VIDEO_ID: &str = "studioSubtitlesVideo";
+/// Element id the Studio Snapshot RawFrame (`FRAME`) source gives its stage video box.
+pub const STUDIO_SNAPSHOT_VIDEO_ID: &str = "studioSnapshotVideo";
+/// Element id the Studio Short (`CLIP`) source gives its stage video box.
+pub const STUDIO_SHORT_VIDEO_ID: &str = "studioShortVideo";
 
 /// Returns the active video element ID for `view`, or `None` if no video stage is shown.
 pub fn active_video_id(view: &View) -> Option<&'static str> {
-    use kinekino_core::studio::StudioWorkspace;
+    use kinekino_core::studio::{ShortTab, SnapshotTab, StudioWorkspace};
     if !view.has_media {
         return None;
     }
@@ -41,6 +45,17 @@ pub fn active_video_id(view: &View) -> Option<&'static str> {
         match view.studio.workspace {
             StudioWorkspace::Overview => Some(STUDIO_VIDEO_ID),
             StudioWorkspace::Subtitles => Some(STUDIO_SUBTITLES_VIDEO_ID),
+            StudioWorkspace::Snapshot if view.studio.snapshot.tab == SnapshotTab::RawFrame => {
+                Some(STUDIO_SNAPSHOT_VIDEO_ID)
+            }
+            StudioWorkspace::Short
+                if matches!(
+                    view.studio.short.tab,
+                    ShortTab::Manual | ShortTab::Recommend
+                ) =>
+            {
+                Some(STUDIO_SHORT_VIDEO_ID)
+            }
             _ => None,
         }
     } else {
@@ -66,6 +81,11 @@ impl VideoTexture {
     /// Frames uploaded so far (evidence for smoke runs and tests).
     pub fn uploads(&self) -> u64 {
         self.uploads
+    }
+
+    /// Last video element ID uploaded into by this texture (evidence for tests).
+    pub fn last_target(&self) -> Option<&str> {
+        self.last_target.as_deref()
     }
 
     /// Size in pixels of the target video box after the last layout; `None` before layout.

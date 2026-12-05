@@ -137,12 +137,15 @@ fn viewing_and_studio_switch_preserves_media_and_gates_tabindex() {
 
 #[test]
 fn studio_accesskit_focus_valid_across_three_resolutions_and_narrow_drawer() {
-    use kinekino_core::studio::SubtitleTab;
+    use kinekino_core::studio::{ShortTab, SnapshotTab, SubtitleTab};
 
     for (w, h) in [(960, 540), (1280, 720), (1920, 1080)] {
         for ws in [
             StudioWorkspace::Overview,
             StudioWorkspace::Subtitles,
+            StudioWorkspace::Snapshot,
+            StudioWorkspace::Short,
+            StudioWorkspace::Cards,
             StudioWorkspace::Queue,
             StudioWorkspace::Models,
             StudioWorkspace::Export,
@@ -165,6 +168,26 @@ fn studio_accesskit_focus_valid_across_three_resolutions_and_narrow_drawer() {
             cycle_focus_at_viewport(&v, w, h, &format!("Sub({sub_tab:?})@{w}x{h}-closed"));
             v.studio.inspector_open = true;
             cycle_focus_at_viewport(&v, w, h, &format!("Sub({sub_tab:?})@{w}x{h}-open"));
+        }
+        for snap_tab in SnapshotTab::ALL {
+            let mut v = View::default();
+            v.studio.open = true;
+            v.studio.workspace = StudioWorkspace::Snapshot;
+            v.studio.snapshot.tab = snap_tab;
+            v.studio.inspector_open = false;
+            cycle_focus_at_viewport(&v, w, h, &format!("Snap({snap_tab:?})@{w}x{h}-closed"));
+            v.studio.inspector_open = true;
+            cycle_focus_at_viewport(&v, w, h, &format!("Snap({snap_tab:?})@{w}x{h}-open"));
+        }
+        for short_tab in ShortTab::ALL {
+            let mut v = View::default();
+            v.studio.open = true;
+            v.studio.workspace = StudioWorkspace::Short;
+            v.studio.short.tab = short_tab;
+            v.studio.inspector_open = false;
+            cycle_focus_at_viewport(&v, w, h, &format!("Short({short_tab:?})@{w}x{h}-closed"));
+            v.studio.inspector_open = true;
+            cycle_focus_at_viewport(&v, w, h, &format!("Short({short_tab:?})@{w}x{h}-open"));
         }
     }
 }
@@ -204,7 +227,7 @@ fn studio_inactive_inputs_keep_tabindex_minus_one_and_no_display_none_ancestor()
     doc.update_module_props(meari_props(&v)).unwrap();
     doc.renderer.rasterize(&vp).unwrap();
 
-    // Inactive SEG skip & Speech & Correction inputs must have tabIndex="-1" and NO display:none ancestor.
+    // Inactive SEG skip, Speech, Correction, Frame, Short, Cards inputs must have tabIndex="-1" and NO display:none ancestor.
     for inactive in [
         "#studioSkipStartInput",
         "#studioSkipEndInput",
@@ -212,6 +235,18 @@ fn studio_inactive_inputs_keep_tabindex_minus_one_and_no_display_none_ancestor()
         "#studioSpeechOutPath",
         "#studioCorrDraftInput",
         "#studioCorrExportPath",
+        "#studioFrameCapturePts",
+        "#studioFrameCaptureOut",
+        "#studioSnapSrcPath",
+        "#studioSnapOutPath",
+        "#studioShortProjIdInput",
+        "#studioShortHighlightTitle",
+        "#studioShortBatchIdInput",
+        "#studioCardsFrontInput",
+        "#studioCardsBackInput",
+        "#studioCardsProjIdInput",
+        "#studioCardsFramePath",
+        "#studioCardsOutPath",
     ] {
         assert_eq!(
             tabindex(&doc, inactive).as_deref(),

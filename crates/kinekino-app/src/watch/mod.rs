@@ -45,7 +45,12 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
                     None => return usage("--renderer needs cpu, gpu, or gpu-allow-software"),
                 }
             }
-            "--model-root" | "--job-root" | "--project-root" | "--proposal-root" => {
+            "--model-root"
+            | "--job-root"
+            | "--project-root"
+            | "--proposal-root"
+            | "--clip-project-root"
+            | "--card-project-root" => {
                 i += 1;
                 let Some(p) = args.get(i).map(PathBuf::from) else {
                     return usage(&format!("{arg} needs a directory path"));
@@ -55,8 +60,17 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
                     "--job-root" => roots.job_root = Some(p),
                     "--project-root" => roots.project_root = Some(p),
                     "--proposal-root" => roots.proposal_root = Some(p),
+                    "--clip-project-root" => roots.clip_project_root = Some(p),
+                    "--card-project-root" => roots.card_project_root = Some(p),
                     _ => {}
                 }
+            }
+            "--job-endpoint" => {
+                i += 1;
+                let Some(ep) = args.get(i) else {
+                    return usage("--job-endpoint needs an endpoint id");
+                };
+                roots.job_endpoint = Some(ep.to_owned());
             }
             m if media.is_none() && !m.starts_with('-') => media = Some(PathBuf::from(m)),
             other => return usage(&format!("watch: unexpected {other:?}")),

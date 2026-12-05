@@ -2,7 +2,7 @@
 //! delivered through the settings window's asset path (pinned Noto, declared icons).
 use kinekino_settings_ui::{Styles, prepare_with};
 
-const STYLES: [(&str, &str); 7] = [
+const STYLES: [(&str, &str); 8] = [
     (
         "crates/kinekino-player/src/presentation/web_ui/styles/tokens.css",
         include_str!("../../kinekino-player/src/presentation/web_ui/styles/tokens.css"),
@@ -24,6 +24,10 @@ const STYLES: [(&str, &str); 7] = [
         include_str!("../../kinekino-player/src/presentation/web_ui/styles/subtitles.css"),
     ),
     (
+        "crates/kinekino-player/src/presentation/web_ui/styles/shorts.css",
+        include_str!("../../kinekino-player/src/presentation/web_ui/styles/shorts.css"),
+    ),
+    (
         "crates/kinekino-player-ui/src/player.css",
         include_str!("player.css"),
     ),
@@ -42,7 +46,7 @@ macro_rules! asset {
     };
 }
 /// Every icon the stylesheets name must be declared, used here or not.
-const ICONS: [(&str, &[u8]); 51] = [
+const ICONS: [(&str, &[u8]); 55] = [
     asset!("assets/design/icons/brand.svg"),
     asset!("assets/design/window/minimize.svg"),
     asset!("assets/design/window/maximize.svg"),
@@ -94,6 +98,10 @@ const ICONS: [(&str, &[u8]); 51] = [
     asset!("assets/design/icons/microphone.svg"),
     asset!("assets/design/icons/scan-text.svg"),
     asset!("assets/design/icons/text-document.svg"),
+    asset!("assets/design/icons/copy.svg"),
+    asset!("assets/design/icons/lock.svg"),
+    asset!("assets/design/icons/track-video.svg"),
+    asset!("assets/design/icons/track-subtitle.svg"),
 ];
 
 pub fn prepare() -> Result<Styles, String> {

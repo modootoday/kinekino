@@ -3,9 +3,7 @@
 mod inspection_tests;
 mod raster;
 /// Internal strict inspection reuses the same static stream decoder as crop.
-pub(crate) fn inspect_static_png(
-    bytes: &[u8],
-) -> Result<(u32, u32), crate::application::api::ApiError> {
+pub fn inspect_static_png(bytes: &[u8]) -> Result<(u32, u32), crate::application::api::ApiError> {
     raster::inspect_static_png(bytes)
 }
 pub(crate) fn inspect_static_png_with_pixel_bytes(

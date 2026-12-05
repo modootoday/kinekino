@@ -1,9 +1,16 @@
 //! Studio Meari 0.3 view model, button inventory, and TSX/props composition.
+pub mod cards;
+pub mod frame;
 pub mod layout;
 pub mod props;
+pub mod props_catalog;
+pub mod short;
 pub mod subtitles;
 pub mod views;
 
+pub use cards::StudioCardsView;
+pub use frame::StudioFrameView;
+pub use short::StudioShortView;
 pub use subtitles::StudioSubtitlesView;
 
 use kinekino_core::studio::{
@@ -249,6 +256,9 @@ pub struct StudioView {
     pub capabilities: StudioCapabilities,
     pub overview: StudioOverviewView,
     pub subtitles: StudioSubtitlesView,
+    pub snapshot: StudioFrameView,
+    pub short: StudioShortView,
+    pub cards: StudioCardsView,
     pub queue: StudioQueueView,
     pub models: StudioModelsView,
     pub export: StudioExportView,
@@ -265,6 +275,9 @@ impl Default for StudioView {
             capabilities: StudioCapabilities::default(),
             overview: StudioOverviewView::default(),
             subtitles: StudioSubtitlesView::default(),
+            snapshot: StudioFrameView::default(),
+            short: StudioShortView::default(),
+            cards: StudioCardsView::default(),
             queue: StudioQueueView::default(),
             models: StudioModelsView::default(),
             export: StudioExportView::default(),
@@ -273,12 +286,25 @@ impl Default for StudioView {
 }
 
 pub fn prop_types() -> String {
-    format!("{}{}", props::prop_types(), subtitles::prop_types())
+    format!(
+        "{}{}{}{}{}",
+        props::prop_types(),
+        subtitles::prop_types(),
+        frame::prop_types(),
+        short::prop_types(),
+        cards::prop_types()
+    )
 }
 
 pub fn state_hooks() -> String {
     let mut s = String::new();
-    for id in STUDIO_BUTTONS.iter().chain(STUDIO_SUBTITLE_BUTTONS.iter()) {
+    for id in STUDIO_BUTTONS
+        .iter()
+        .chain(STUDIO_SUBTITLE_BUTTONS.iter())
+        .chain(frame::BUTTONS.iter())
+        .chain(short::BUTTONS.iter())
+        .chain(cards::BUTTONS.iter())
+    {
         s.push_str(&format!(
             "  const [{id}Count, set{id}Count] = useState(0);\n"
         ));
@@ -301,6 +327,31 @@ pub fn state_hooks() -> String {
     for i in 0..STUDIO_CORR_ITEMS {
         s.push_str(&format!(
             "  const [studioCorrItem{i}Count, setstudioCorrItem{i}Count] = useState(0);\n"
+        ));
+    }
+    for i in 0..short::STUDIO_SHORT_PRESETS {
+        s.push_str(&format!(
+            "  const [studioShortPreset{i}Count, setstudioShortPreset{i}Count] = useState(0);\n"
+        ));
+    }
+    for i in 0..short::STUDIO_SHORT_REC_ROWS {
+        s.push_str(&format!(
+            "  const [studioShortRecRow{i}Count, setstudioShortRecRow{i}Count] = useState(0);\n"
+        ));
+    }
+    for i in 0..short::STUDIO_SHORT_REC_ITEMS {
+        s.push_str(&format!(
+            "  const [studioShortRecItem{i}Count, setstudioShortRecItem{i}Count] = useState(0);\n"
+        ));
+    }
+    for i in 0..cards::STUDIO_CARDS_PROP_ROWS {
+        s.push_str(&format!(
+            "  const [studioCardsPropRow{i}Count, setstudioCardsPropRow{i}Count] = useState(0);\n"
+        ));
+    }
+    for i in 0..cards::STUDIO_CARDS_ITEMS {
+        s.push_str(&format!(
+            "  const [studioCardsItem{i}Count, setstudioCardsItem{i}Count] = useState(0);\n"
         ));
     }
     s.push_str("  const [studioModelQueryAt, setstudioModelQueryAt] = useState(\"\");\n");

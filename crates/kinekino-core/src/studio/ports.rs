@@ -1,5 +1,6 @@
 //! OS-neutral Studio SDK/Jobs port (`Class::Contract`).
 use super::dto::*;
+use super::production_dto::*;
 use super::subtitles_dto::*;
 
 /// Consumed by `kinekino-player-ui` (`Class::Adapter`) and composed in `kinekino-app`.
@@ -73,6 +74,147 @@ pub trait StudioPort: Send + Sync {
     fn run_ocr(&self, _media_path: Option<&str>) -> Result<(), StudioError> {
         Err(StudioError::unsupported(
             "화면 OCR은 현재 미지원입니다 (subtitles.ocr: unsupported).",
+        ))
+    }
+
+    fn capture_frame(
+        &self,
+        _req: &CaptureFrameRequest,
+    ) -> Result<CapturedFrameReceipt, StudioError> {
+        Err(StudioError::unsupported(
+            "프레임 캡처 어댑터가 연결되지 않았습니다 (production.capture_frame).",
+        ))
+    }
+    fn inspect_png_source(&self, _path: &str) -> Result<PngSourceInfo, StudioError> {
+        Err(StudioError::unsupported(
+            "PNG 소스 검사를 지원하지 않습니다.",
+        ))
+    }
+    fn export_snapshot(
+        &self,
+        _req: &ExportSnapshotRequest,
+    ) -> Result<ExportSnapshotReceipt, StudioError> {
+        Err(StudioError::unsupported(
+            "스냅샷 크롭 내보내기가 연결되지 않았습니다 (production.export_snapshot).",
+        ))
+    }
+    fn list_clip_presets(&self) -> Result<Vec<ClipPresetOption>, StudioError> {
+        Err(StudioError::unsupported(
+            "숏폼 프리셋 카탈로그를 조회할 수 없습니다.",
+        ))
+    }
+    fn inspect_clip_project(
+        &self,
+        _document_id: &str,
+        _revision: Option<u64>,
+    ) -> Result<ClipProjectSummary, StudioError> {
+        Err(StudioError::unsupported(
+            "숏폼 프로젝트 저장소가 연결되지 않았습니다 (--clip-project-root).",
+        ))
+    }
+    fn save_clip_project(
+        &self,
+        _req: &SaveClipProjectRequest,
+    ) -> Result<ClipProjectSummary, StudioError> {
+        Err(StudioError::unsupported(
+            "숏폼 프로젝트 저장소가 연결되지 않았습니다 (--clip-project-root).",
+        ))
+    }
+    fn submit_render_short(&self, _req: &RenderShortRequest) -> Result<JobDetail, StudioError> {
+        Err(StudioError::unsupported(
+            "숏폼 렌더링 작업은 실행 호스트(--job-endpoint) 연결이 필요합니다 (production.render_short).",
+        ))
+    }
+    fn list_highlight_proposals(&self) -> Result<CorrectionProposalList, StudioError> {
+        Err(StudioError::unsupported(
+            "제안 저장소가 연결되지 않았습니다 (--proposal-root).",
+        ))
+    }
+    fn inspect_highlight_proposal(
+        &self,
+        _proposal_id: &str,
+    ) -> Result<HighlightProposalDetail, StudioError> {
+        Err(StudioError::unsupported(
+            "제안 저장소가 연결되지 않았습니다 (--proposal-root).",
+        ))
+    }
+    fn edit_highlight_proposal(
+        &self,
+        _req: &EditHighlightsRequest,
+    ) -> Result<HighlightProposalDetail, StudioError> {
+        Err(StudioError::unsupported(
+            "제안 저장소가 연결되지 않았습니다 (--proposal-root).",
+        ))
+    }
+    fn inspect_job_batch(&self, _batch_id: &str) -> Result<JobBatchSnapshot, StudioError> {
+        Err(StudioError::unsupported(
+            "일괄 작업 백엔드는 실행 호스트(--job-endpoint) 연결이 필요합니다 (job_batches.inspect).",
+        ))
+    }
+    fn mutate_job_batch(
+        &self,
+        _batch_id: &str,
+        _expected_revision: u64,
+        _action: JobBatchAction,
+    ) -> Result<JobBatchSnapshot, StudioError> {
+        Err(StudioError::unsupported(
+            "일괄 작업 실행은 실행 호스트(--job-endpoint) 연결이 필요합니다.",
+        ))
+    }
+    fn list_card_proposals(&self) -> Result<CorrectionProposalList, StudioError> {
+        Err(StudioError::unsupported(
+            "제안 저장소가 연결되지 않았습니다 (--proposal-root).",
+        ))
+    }
+    fn inspect_cards_proposal(
+        &self,
+        _proposal_id: &str,
+    ) -> Result<CardsProposalDetail, StudioError> {
+        Err(StudioError::unsupported(
+            "제안 저장소가 연결되지 않았습니다 (--proposal-root).",
+        ))
+    }
+    fn edit_cards_proposal(
+        &self,
+        _req: &EditCardsProposalRequest,
+    ) -> Result<CardsProposalDetail, StudioError> {
+        Err(StudioError::unsupported(
+            "제안 저장소가 연결되지 않았습니다 (--proposal-root).",
+        ))
+    }
+    fn inspect_card_project(
+        &self,
+        _document_id: &str,
+        _revision: Option<u64>,
+    ) -> Result<CardProjectSummary, StudioError> {
+        Err(StudioError::unsupported(
+            "카드 프로젝트 저장소가 연결되지 않았습니다 (--card-project-root).",
+        ))
+    }
+    fn save_card_project(
+        &self,
+        _req: &SaveCardProjectRequest,
+    ) -> Result<CardProjectSummary, StudioError> {
+        Err(StudioError::unsupported(
+            "카드 프로젝트 저장소가 연결되지 않았습니다 (--card-project-root).",
+        ))
+    }
+    fn list_card_templates(&self) -> Result<Vec<CardTemplateOption>, StudioError> {
+        Err(StudioError::unsupported(
+            "카드 템플릿 카탈로그를 사용할 수 없습니다.",
+        ))
+    }
+    fn export_card_review_png(
+        &self,
+        _req: &ExportCardReviewPngRequest,
+    ) -> Result<CardReviewPngReceipt, StudioError> {
+        Err(StudioError::unsupported(
+            "단일 카드 검토 PNG 내보내기는 Windows card-review-export 빌드가 필요합니다.",
+        ))
+    }
+    fn submit_export_cards(&self, _req: &ExportCardsJobRequest) -> Result<JobDetail, StudioError> {
+        Err(StudioError::unsupported(
+            "카드 번들 내보내기 작업은 실행 호스트(--job-endpoint)와 card-review-export 빌드가 필요합니다.",
         ))
     }
 }

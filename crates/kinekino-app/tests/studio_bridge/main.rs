@@ -1,4 +1,7 @@
 //! RED->GREEN adapter contract tests for `kinekino_app::StudioBridge` against real temp SDK roots.
+mod bundle_roundtrip;
+mod production;
+
 use kinekino_app::{StudioBridge, StudioRoots};
 use kinekino_core::studio::{ExportProjectRequest, StudioPort};
 use serde_json::json;
@@ -204,7 +207,7 @@ fn studio_bridge_reads_temp_roots_verifies_models_and_exports_project() {
         model_root: Some(model_root.path().to_path_buf()),
         job_root: Some(job_root.path().to_path_buf()),
         project_root: Some(project_root.path().to_path_buf()),
-        proposal_root: None,
+        ..Default::default()
     });
 
     let caps = bridge.capabilities();

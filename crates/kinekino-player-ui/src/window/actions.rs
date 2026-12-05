@@ -246,6 +246,11 @@ pub(crate) fn pick_studio_file(
         | StudioFilePick::CorrectionExportOut
         | StudioFilePick::ConvertInput
         | StudioFilePick::ConvertOutput => ("자막 파일", &["srt", "vtt", "ass"]),
+        StudioFilePick::FrameCaptureOut
+        | StudioFilePick::SnapshotSourceIn
+        | StudioFilePick::SnapshotOut
+        | StudioFilePick::CardsFrameIn
+        | StudioFilePick::CardsReviewPngOut => ("PNG 이미지", &["png"]),
     };
     let mut dialog = rfd::FileDialog::new().add_filter(label, exts);
     if !req.default_name.is_empty() {
