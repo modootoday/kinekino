@@ -1,5 +1,5 @@
 //! Studio shell TSX builder (`StudioFrame`, `StudioNavigation`, `InspectorDock`, `QueueFooter`).
-use super::{subtitles, views};
+use super::{cards, frame, short, subtitles, views};
 use crate::source::PRODUCT;
 use kinekino_core::studio::StudioWorkspace;
 
@@ -67,18 +67,24 @@ pub fn render_shell() -> String {
         )
     );
     let workspaces = format!(
-        "{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         views::overview_workspace(),
         subtitles::subtitles_workspace(),
+        frame::frame_workspace(),
+        short::short_workspace(),
+        cards::cards_workspace(),
         views::queue_workspace(),
         views::models_workspace(),
         views::export_workspace(),
         views::placeholder_workspace(),
     );
     let inspectors = format!(
-        "{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         views::overview_inspector(),
         subtitles::subtitles_inspector(),
+        frame::frame_inspector(),
+        short::short_inspector(),
+        cards::cards_inspector(),
         views::queue_inspector(),
         views::models_inspector(),
         views::export_inspector(),

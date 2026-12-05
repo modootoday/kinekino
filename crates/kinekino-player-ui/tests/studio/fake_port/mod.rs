@@ -1,4 +1,5 @@
 //! Configurable `FakeStudioPort` double for Studio view and worker tests.
+mod pr2_3;
 mod state;
 
 pub use state::FakeStudioState;
@@ -341,6 +342,14 @@ impl StudioPort for FakeStudioPort {
         expected_revision: u64,
     ) -> Result<ProposalAcceptanceSummary, StudioError> {
         let mut st = self.0.lock().unwrap();
+        if let Some(res) = pr2_3::accept_any_proposal(
+            &mut st,
+            proposal_id,
+            target_source_revision,
+            expected_revision,
+        ) {
+            return res;
+        }
         let p = st
             .proposals
             .iter_mut()
@@ -410,5 +419,164 @@ impl StudioPort for FakeStudioPort {
 
     fn read_subtitle_preview(&self, _path: &str, _max_bytes: usize) -> Result<String, StudioError> {
         Ok(String::new())
+    }
+
+    fn capture_frame(
+        &self,
+        req: &CaptureFrameRequest,
+    ) -> Result<CapturedFrameReceipt, StudioError> {
+        pr2_3::capture_frame(&mut self.0.lock().unwrap(), req)
+    }
+    fn inspect_png_source(&self, path: &str) -> Result<PngSourceInfo, StudioError> {
+        pr2_3::inspect_png_source(path)
+    }
+    fn export_snapshot(
+        &self,
+        req: &ExportSnapshotRequest,
+    ) -> Result<ExportSnapshotReceipt, StudioError> {
+        pr2_3::export_snapshot(&mut self.0.lock().unwrap(), req)
+    }
+    fn list_clip_presets(&self) -> Result<Vec<ClipPresetOption>, StudioError> {
+        Ok(self.0.lock().unwrap().clip_presets.clone())
+    }
+    fn inspect_clip_project(
+        &self,
+        document_id: &str,
+        _revision: Option<u64>,
+    ) -> Result<ClipProjectSummary, StudioError> {
+        self.0
+            .lock()
+            .unwrap()
+            .clip_projects
+            .iter()
+            .find(|p| p.document_id == document_id)
+            .cloned()
+            .ok_or_else(|| StudioError {
+                code: "not_found".into(),
+                message: "Clip project not found".into(),
+                remediation: None,
+                retryable: false,
+                details: None,
+            })
+    }
+    fn save_clip_project(
+        &self,
+        req: &SaveClipProjectRequest,
+    ) -> Result<ClipProjectSummary, StudioError> {
+        pr2_3::save_clip_project(&mut self.0.lock().unwrap(), req)
+    }
+    fn submit_render_short(&self, req: &RenderShortRequest) -> Result<JobDetail, StudioError> {
+        let mut st = self.0.lock().unwrap();
+        if !st.caps.render_short_job {
+            return Err(StudioError::unsupported("render_short requires job host"));
+        }
+        st.render_short_calls.push(req.clone());
+        Ok(st.jobs[1].clone())
+    }
+    fn list_highlight_proposals(&self) -> Result<CorrectionProposalList, StudioError> {
+        pr2_3::list_highlight_proposals(&self.0.lock().unwrap())
+    }
+    fn inspect_highlight_proposal(
+        &self,
+        proposal_id: &str,
+    ) -> Result<HighlightProposalDetail, StudioError> {
+        self.0
+            .lock()
+            .unwrap()
+            .highlight_proposals
+            .iter()
+            .find(|p| p.proposal_id == proposal_id)
+            .cloned()
+            .ok_or_else(|| StudioError::unsupported("missing"))
+    }
+    fn edit_highlight_proposal(
+        &self,
+        req: &EditHighlightsRequest,
+    ) -> Result<HighlightProposalDetail, StudioError> {
+        pr2_3::edit_highlight_proposal(&mut self.0.lock().unwrap(), req)
+    }
+    fn inspect_job_batch(&self, batch_id: &str) -> Result<JobBatchSnapshot, StudioError> {
+        let st = self.0.lock().unwrap();
+        if !st.caps.job_batches {
+            return Err(StudioError::unsupported("job_batches requires job host"));
+        }
+        st.job_batches
+            .iter()
+            .find(|b| b.batch_id == batch_id)
+            .cloned()
+            .ok_or_else(|| StudioError::unsupported("not_found"))
+    }
+    fn mutate_job_batch(
+        &self,
+        batch_id: &str,
+        expected_revision: u64,
+        _action: JobBatchAction,
+    ) -> Result<JobBatchSnapshot, StudioError> {
+        pr2_3::mutate_job_batch(&mut self.0.lock().unwrap(), batch_id, expected_revision)
+    }
+    fn list_card_proposals(&self) -> Result<CorrectionProposalList, StudioError> {
+        pr2_3::list_card_proposals(&self.0.lock().unwrap())
+    }
+    fn inspect_cards_proposal(
+        &self,
+        proposal_id: &str,
+    ) -> Result<CardsProposalDetail, StudioError> {
+        self.0
+            .lock()
+            .unwrap()
+            .card_proposals
+            .iter()
+            .find(|p| p.proposal_id == proposal_id)
+            .cloned()
+            .ok_or_else(|| StudioError::unsupported("missing"))
+    }
+    fn edit_cards_proposal(
+        &self,
+        req: &EditCardsProposalRequest,
+    ) -> Result<CardsProposalDetail, StudioError> {
+        pr2_3::edit_cards_proposal(&mut self.0.lock().unwrap(), req)
+    }
+    fn inspect_card_project(
+        &self,
+        document_id: &str,
+        _revision: Option<u64>,
+    ) -> Result<CardProjectSummary, StudioError> {
+        self.0
+            .lock()
+            .unwrap()
+            .card_projects
+            .iter()
+            .find(|p| p.document_id == document_id)
+            .cloned()
+            .ok_or_else(|| StudioError {
+                code: "not_found".into(),
+                message: "Card project not found".into(),
+                remediation: None,
+                retryable: false,
+                details: None,
+            })
+    }
+    fn save_card_project(
+        &self,
+        req: &SaveCardProjectRequest,
+    ) -> Result<CardProjectSummary, StudioError> {
+        pr2_3::save_card_project(&mut self.0.lock().unwrap(), req)
+    }
+    fn list_card_templates(&self) -> Result<Vec<CardTemplateOption>, StudioError> {
+        Ok(self.0.lock().unwrap().card_templates.clone())
+    }
+    fn export_card_review_png(
+        &self,
+        req: &ExportCardReviewPngRequest,
+    ) -> Result<CardReviewPngReceipt, StudioError> {
+        pr2_3::export_card_review_png(&mut self.0.lock().unwrap(), req)
+    }
+    fn submit_export_cards(&self, req: &ExportCardsJobRequest) -> Result<JobDetail, StudioError> {
+        let mut st = self.0.lock().unwrap();
+        if !st.caps.export_cards_job {
+            return Err(StudioError::unsupported("export_cards requires job host"));
+        }
+        st.export_cards_calls.push(req.clone());
+        Ok(st.jobs[0].clone())
     }
 }

@@ -1,8 +1,11 @@
 //! Studio controller state machine: navigation, worker replies, and real workspaces.
+mod cards;
 mod export;
+mod frame;
 mod models;
 mod overview;
 mod queue;
+mod short;
 mod subtitles;
 mod worker;
 
@@ -21,6 +24,11 @@ pub enum StudioFilePick {
     CorrectionExportOut,
     ConvertInput,
     ConvertOutput,
+    FrameCaptureOut,
+    SnapshotSourceIn,
+    SnapshotOut,
+    CardsFrameIn,
+    CardsReviewPngOut,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,11 +64,18 @@ impl<E: Engine> Controller<E> {
         export::picked(self, path)
     }
 
-    /// Handles OS file picker replies for Export and Subtitle views.
+    /// Handles OS file picker replies for Studio views.
     pub fn studio_file_picked(&mut self, purpose: StudioFilePick, path: Option<&Path>) -> bool {
         match purpose {
             StudioFilePick::ExportOutput => export::picked(self, path),
-            other => subtitles::file_picked(self, other, path),
+            other => {
+                let Some(p) = path else {
+                    return false;
+                };
+                subtitles::file_picked(self, other, path)
+                    || frame::file_picked(self, other, p)
+                    || cards::file_picked(self, other, p)
+            }
         }
     }
 
@@ -69,6 +84,12 @@ impl<E: Engine> Controller<E> {
             return Some(res);
         }
         match command {
+            Command::StudioFrame(cmd) => Some(frame::apply(self, cmd)),
+            Command::StudioShort(cmd) => {
+                short::apply(self, cmd);
+                Some(None)
+            }
+            Command::StudioCards(cmd) => Some(cards::apply(self, cmd)),
             Command::EnterStudio => {
                 self.view.studio.open = true;
                 self.view.studio.inspector_open = true;
@@ -88,6 +109,8 @@ impl<E: Engine> Controller<E> {
                 match ws {
                     StudioWorkspace::Overview => overview::sync_overview_skip(self),
                     StudioWorkspace::Subtitles => subtitles::on_open(self),
+                    StudioWorkspace::Short => short::on_open(self),
+                    StudioWorkspace::Cards => cards::on_open(self),
                     StudioWorkspace::Queue if !self.view.studio.queue.loaded => {
                         queue::refresh(self)
                     }
@@ -230,6 +253,12 @@ impl<E: Engine> Controller<E> {
             let Some(reply) = subtitles::handle_reply(self, reply) else {
                 continue;
             };
+            let Some(reply) = short::handle_reply(self, reply) else {
+                continue;
+            };
+            let Some(reply) = cards::handle_reply(self, reply) else {
+                continue;
+            };
             match reply {
                 StudioReply::DetectSegments(res) => overview::handle_reply(self, res),
                 StudioReply::JobList(res) => queue::handle_list(self, res),
@@ -239,6 +268,9 @@ impl<E: Engine> Controller<E> {
                 StudioReply::ModelDetail(res) => models::handle_detail(self, res),
                 StudioReply::ProjectSummary(res) => export::handle_summary(self, res),
                 StudioReply::ProjectExported(res) => export::handle_exported(self, res),
+                StudioReply::FrameCaptured(res) => frame::handle_captured(self, res),
+                StudioReply::FramePngInspected(res) => frame::handle_png_inspected(self, res),
+                StudioReply::SnapshotExported(res) => frame::handle_snapshot_exported(self, res),
                 _ => {}
             }
         }

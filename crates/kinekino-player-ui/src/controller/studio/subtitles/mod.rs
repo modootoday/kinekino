@@ -230,7 +230,7 @@ pub(in super::super) fn file_picked<E: Engine>(
         StudioFilePick::CorrectionExportOut => correction::set_export_path(ctl, s),
         StudioFilePick::ConvertInput => convert::set_input(ctl, s),
         StudioFilePick::ConvertOutput => convert::set_output(ctl, s),
-        StudioFilePick::ExportOutput => return false,
+        _ => return false,
     }
     true
 }
