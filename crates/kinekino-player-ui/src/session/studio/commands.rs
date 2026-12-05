@@ -215,6 +215,9 @@ pub(super) fn studio_command(button: &str) -> Command {
         "studioCardsExportPng" => Command::StudioCards(StudioCardsCommand::ExportReviewPng),
         "studioCardsExportBundle" => Command::StudioCards(StudioCardsCommand::ExportBundleJob),
         other => {
+            if let Some(cmd) = super::commands_pr2_4::studio_pr2_4_command(other) {
+                return cmd;
+            }
             if let Some(id) = other.strip_prefix("studioNav")
                 && let Some(ws) = StudioWorkspace::from_id(id)
             {

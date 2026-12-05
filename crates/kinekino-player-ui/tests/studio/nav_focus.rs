@@ -44,6 +44,18 @@ fn cycle_focus_at_viewport(view: &View, width: u32, height: u32, label: &str) {
     let vp = set_doc_viewport(&mut doc, width, height);
     doc.update_module_props(meari_props(view)).unwrap();
     doc.renderer.rasterize(&vp).unwrap();
+    {
+        let base = &*doc.renderer.document;
+        if let Ok(Some(slot)) = base.query_selector(".aw-workspace-slot") {
+            let l = *base.get_node(slot).unwrap().final_layout();
+            assert!(
+                l.scrollable_overflow_rect.right <= l.size.width + 1.0,
+                "{label}: .aw-workspace-slot horizontal overflow: scroll={} > width={}",
+                l.scrollable_overflow_rect.right,
+                l.size.width
+            );
+        }
+    }
     assert_accesskit_valid(&doc, label, "initial");
     for i in 1..=28 {
         doc.renderer.document.focus_next_node();
@@ -108,12 +120,12 @@ fn viewing_and_studio_switch_preserves_media_and_gates_tabindex() {
     assert_eq!(tabindex(&doc, "#studioModelQuery").as_deref(), Some("-1"));
     assert_eq!(tabindex(&doc, "#studioExportPath").as_deref(), Some("-1"));
 
-    // Navigate to placeholder tab (PR 2-3..2-4) -> honest unimplemented notice.
-    activate(&mut doc, "studioNavOBJ").unwrap();
+    // Navigate to placeholder tab (Download) -> honest unimplemented notice.
+    activate(&mut doc, "studioNavSAVE").unwrap();
     for cmd in session.commands(&doc).unwrap() {
         c.apply(cmd);
     }
-    assert_eq!(c.view.studio.workspace, StudioWorkspace::Subject);
+    assert_eq!(c.view.studio.workspace, StudioWorkspace::Download);
     doc.update_module_props(meari_props(&c.view)).unwrap();
     let placeholder_text = {
         let base = &*doc.renderer.document;
@@ -122,7 +134,7 @@ fn viewing_and_studio_switch_preserves_media_and_gates_tabindex() {
     };
     assert!(
         placeholder_text.contains("준비 중") || placeholder_text.contains("지원 예정"),
-        "PR 2-3..2-4 placeholder must be honest: {placeholder_text}"
+        "placeholder must be honest: {placeholder_text}"
     );
 
     // Return to Viewing via #studioNavVIEW -> media state intact.
@@ -137,15 +149,18 @@ fn viewing_and_studio_switch_preserves_media_and_gates_tabindex() {
 
 #[test]
 fn studio_accesskit_focus_valid_across_three_resolutions_and_narrow_drawer() {
-    use kinekino_core::studio::{ShortTab, SnapshotTab, SubtitleTab};
+    use kinekino_core::studio::{ProjectionTab, ShortTab, SnapshotTab, SubtitleTab};
 
     for (w, h) in [(960, 540), (1280, 720), (1920, 1080)] {
         for ws in [
             StudioWorkspace::Overview,
             StudioWorkspace::Subtitles,
+            StudioWorkspace::Subject,
             StudioWorkspace::Snapshot,
             StudioWorkspace::Short,
             StudioWorkspace::Cards,
+            StudioWorkspace::Asset2d,
+            StudioWorkspace::Projection,
             StudioWorkspace::Queue,
             StudioWorkspace::Models,
             StudioWorkspace::Export,
@@ -188,6 +203,16 @@ fn studio_accesskit_focus_valid_across_three_resolutions_and_narrow_drawer() {
             cycle_focus_at_viewport(&v, w, h, &format!("Short({short_tab:?})@{w}x{h}-closed"));
             v.studio.inspector_open = true;
             cycle_focus_at_viewport(&v, w, h, &format!("Short({short_tab:?})@{w}x{h}-open"));
+        }
+        for proj_tab in ProjectionTab::ALL {
+            let mut v = View::default();
+            v.studio.open = true;
+            v.studio.workspace = StudioWorkspace::Projection;
+            v.studio.projection.tab = proj_tab;
+            v.studio.inspector_open = false;
+            cycle_focus_at_viewport(&v, w, h, &format!("Proj({proj_tab:?})@{w}x{h}-closed"));
+            v.studio.inspector_open = true;
+            cycle_focus_at_viewport(&v, w, h, &format!("Proj({proj_tab:?})@{w}x{h}-open"));
         }
     }
 }
@@ -247,6 +272,34 @@ fn studio_inactive_inputs_keep_tabindex_minus_one_and_no_display_none_ancestor()
         "#studioCardsProjIdInput",
         "#studioCardsFramePath",
         "#studioCardsOutPath",
+        "#studioSubjectSrcPath",
+        "#studioSubjectMaskOutPath",
+        "#studioSubjectModelInput",
+        "#studioSubjectPointX",
+        "#studioSubjectPointY",
+        "#studioSubjectBrushRadius",
+        "#studioAsset2dSrcPath",
+        "#studioAsset2dMaskPath",
+        "#studioAsset2dThreshold",
+        "#studioAsset2dFeather",
+        "#studioAsset2dPivotX",
+        "#studioAsset2dPivotY",
+        "#studioAsset2dProjIdInput",
+        "#studioProjRgbPath",
+        "#studioProjMaskPath",
+        "#studioProjDepthPngPath",
+        "#studioProjDepthModelInput",
+        "#studioProjMetricMin",
+        "#studioProjMetricMax",
+        "#studioProjRangeMin",
+        "#studioProjRangeMax",
+        "#studioProjPlaneCount",
+        "#studioProjGridStep",
+        "#studioProjDiscontinuity",
+        "#studioProjYawInput",
+        "#studioProjPitchInput",
+        "#studioProjOutDir",
+        "#studioProjOpacityInput",
     ] {
         assert_eq!(
             tabindex(&doc, inactive).as_deref(),

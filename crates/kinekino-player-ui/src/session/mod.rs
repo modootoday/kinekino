@@ -1,7 +1,10 @@
 //! Headless half of the player window: the Meari document, the user's actions read back
 //! from source state as `Command`s, and view updates as props (no remount).
 mod studio;
-pub use studio::{StudioCardsCommand, StudioFrameCommand, StudioShortCommand};
+pub use studio::{
+    StudioAsset2dCommand, StudioCardsCommand, StudioFrameCommand, StudioProjectionCommand,
+    StudioShortCommand, StudioSubjectCommand,
+};
 
 use crate::catalog::BROWSE_ROWS;
 use crate::source::{self, BUTTONS, Prop, View};
@@ -155,6 +158,9 @@ pub enum Command {
     StudioFrame(StudioFrameCommand),
     StudioShort(StudioShortCommand),
     StudioCards(StudioCardsCommand),
+    StudioSubject(StudioSubjectCommand),
+    StudioAsset2d(StudioAsset2dCommand),
+    StudioProjection(StudioProjectionCommand),
 }
 
 pub struct Session {

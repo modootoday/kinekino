@@ -1,14 +1,17 @@
 //! Studio session polling and controlled-input DOM sync (`session/studio/`).
 mod commands;
+mod commands_pr2_4;
 mod inputs;
+mod inputs_pr2_4;
 
 pub use commands::{StudioCardsCommand, StudioFrameCommand, StudioShortCommand};
+pub use commands_pr2_4::{StudioAsset2dCommand, StudioProjectionCommand, StudioSubjectCommand};
 
 use super::{Command, count, text};
 use crate::source::View;
 use crate::source::studio::{
     STUDIO_BUTTONS, STUDIO_CORR_ITEMS, STUDIO_CORR_ROWS, STUDIO_JOB_ROWS, STUDIO_MODEL_ROWS,
-    STUDIO_SUBTITLE_BUTTONS, cards, frame, short,
+    STUDIO_SUBTITLE_BUTTONS, asset2d, cards, frame, projection, short, subject,
 };
 use meari::domain::component_state::StateValue;
 use meari_native::infrastructure::document::InteractiveDocument;
@@ -48,9 +51,12 @@ impl StudioSession {
         let ids = STUDIO_BUTTONS
             .iter()
             .chain(STUDIO_SUBTITLE_BUTTONS.iter())
+            .chain(subject::BUTTONS.iter())
             .chain(frame::BUTTONS.iter())
             .chain(short::BUTTONS.iter())
             .chain(cards::BUTTONS.iter())
+            .chain(asset2d::BUTTONS.iter())
+            .chain(projection::BUTTONS.iter())
             .map(|b| (*b).to_owned())
             .chain((0..STUDIO_JOB_ROWS).map(|i| format!("studioJobRow{i}")))
             .chain((0..STUDIO_MODEL_ROWS).map(|i| format!("studioModelRow{i}")))
@@ -60,7 +66,14 @@ impl StudioSession {
             .chain((0..short::STUDIO_SHORT_REC_ROWS).map(|i| format!("studioShortRecRow{i}")))
             .chain((0..short::STUDIO_SHORT_REC_ITEMS).map(|i| format!("studioShortRecItem{i}")))
             .chain((0..cards::STUDIO_CARDS_PROP_ROWS).map(|i| format!("studioCardsPropRow{i}")))
-            .chain((0..cards::STUDIO_CARDS_ITEMS).map(|i| format!("studioCardsItem{i}")));
+            .chain((0..cards::STUDIO_CARDS_ITEMS).map(|i| format!("studioCardsItem{i}")))
+            .chain((0..asset2d::STUDIO_ASSET2D_LAYERS).flat_map(|i| {
+                [
+                    format!("studioAsset2dLayerRow{i}"),
+                    format!("studioAsset2dLayerVis{i}"),
+                    format!("studioAsset2dLayerLock{i}"),
+                ]
+            }));
 
         for id in ids {
             let now = count(state.get(&format!("{id}Count")));
@@ -85,6 +98,16 @@ impl StudioSession {
                     out.push(Command::StudioCards(StudioCardsCommand::SelectPropRow(i)));
                 } else if let Some(i) = index("studioCardsItem") {
                     out.push(Command::StudioCards(StudioCardsCommand::SelectItem(i)));
+                } else if let Some(i) = index("studioAsset2dLayerRow") {
+                    out.push(Command::StudioAsset2d(StudioAsset2dCommand::SelectLayer(i)));
+                } else if let Some(i) = index("studioAsset2dLayerVis") {
+                    out.push(Command::StudioAsset2d(
+                        StudioAsset2dCommand::ToggleLayerVisible(i),
+                    ));
+                } else if let Some(i) = index("studioAsset2dLayerLock") {
+                    out.push(Command::StudioAsset2d(
+                        StudioAsset2dCommand::ToggleLayerLock(i),
+                    ));
                 } else if id == "studioExportInspect" {
                     out.push(Command::StudioExportInspect(text(
                         state.get("studioExportProjectAt"),

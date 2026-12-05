@@ -68,6 +68,7 @@ pub struct VideoTexture {
     frame: Option<RgbaFrame>,
     uploads: u64,
     last_target: Option<String>,
+    studio_preview: crate::preview_texture::StudioPreviewTexture,
 }
 
 fn missing(id: &str) -> PortError {
@@ -160,5 +161,17 @@ impl VideoTexture {
         surface: &mut dyn VideoSurface,
     ) -> PortResult<bool> {
         self.upload_at(document, surface, VIDEO_ID)
+    }
+
+    pub fn has_pending_studio(&self, view: &View) -> bool {
+        self.studio_preview.has_pending(view)
+    }
+
+    pub fn sync_studio(
+        &mut self,
+        document: &mut InteractiveDocument,
+        view: &View,
+    ) -> Result<bool, String> {
+        self.studio_preview.sync(document, view)
     }
 }

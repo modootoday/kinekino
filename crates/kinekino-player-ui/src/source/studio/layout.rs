@@ -1,5 +1,5 @@
 //! Studio shell TSX builder (`StudioFrame`, `StudioNavigation`, `InspectorDock`, `QueueFooter`).
-use super::{cards, frame, short, subtitles, views};
+use super::{asset2d, cards, frame, projection, short, subject, subtitles, views};
 use crate::source::PRODUCT;
 use kinekino_core::studio::StudioWorkspace;
 
@@ -67,24 +67,30 @@ pub fn render_shell() -> String {
         )
     );
     let workspaces = format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         views::overview_workspace(),
         subtitles::subtitles_workspace(),
+        subject::subject_workspace(),
         frame::frame_workspace(),
         short::short_workspace(),
         cards::cards_workspace(),
+        asset2d::asset2d_workspace(),
+        projection::projection_workspace(),
         views::queue_workspace(),
         views::models_workspace(),
         views::export_workspace(),
         views::placeholder_workspace(),
     );
     let inspectors = format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         views::overview_inspector(),
         subtitles::subtitles_inspector(),
+        subject::subject_inspector(),
         frame::frame_inspector(),
         short::short_inspector(),
         cards::cards_inspector(),
+        asset2d::asset2d_inspector(),
+        projection::projection_inspector(),
         views::queue_inspector(),
         views::models_inspector(),
         views::export_inspector(),

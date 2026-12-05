@@ -451,6 +451,25 @@ fn studio_css_uses_only_aw_tokens_fixes_filter_border_and_preserves_primary_cont
             && !studio_item_rule.contains("solid var(--aw-border)"),
         ".kk-studio-item must use --aw-border-control (>=3.0:1), got: {studio_item_rule}"
     );
+    let tool_btn_rule = STUDIO_VIEWS_CSS
+        .lines()
+        .find(|line| line.trim_start().starts_with(".kk-tool-btn {"))
+        .expect(".kk-tool-btn rule in studio_views.css");
+    assert!(
+        tool_btn_rule.contains("solid var(--aw-border-control)"),
+        ".kk-tool-btn must use --aw-border-control (>=3.0:1), got: {tool_btn_rule}"
+    );
+    for expected in [
+        ".kk-checkerboard",
+        ".kk-hole-hatch",
+        ".kk-depth-ramp",
+        ".kk-tool-rail",
+    ] {
+        assert!(
+            STUDIO_VIEWS_CSS.contains(expected),
+            "studio_views.css missing PR 2-4 class {expected}"
+        );
+    }
     for expected in [
         ".aw-notice-warning",
         ".aw-notice-danger",
@@ -532,6 +551,18 @@ fn player_styles_embed_studio_css_views_css_and_icons() {
         "assets/design/icons/chevron-down.svg",
         "assets/design/icons/file-output.svg",
         "assets/design/icons/source-link.svg",
+        "assets/design/icons/selection-pointer.svg",
+        "assets/design/icons/brush-add.svg",
+        "assets/design/icons/mask-exclude.svg",
+        "assets/design/icons/hand.svg",
+        "assets/design/icons/zoom-in.svg",
+        "assets/design/icons/eye-off.svg",
+        "assets/design/icons/unlock.svg",
+        "assets/design/icons/move-view.svg",
+        "assets/design/icons/file-image.svg",
+        "assets/design/icons/file-mask.svg",
+        "assets/design/icons/file-depth.svg",
+        "assets/design/icons/file-json.svg",
     ] {
         assert!(
             styles

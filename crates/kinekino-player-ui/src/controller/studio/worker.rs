@@ -44,6 +44,17 @@ pub enum StudioSlot {
     CardsInspectPng,
     CardsReviewPng,
     CardsExportJob,
+    SubjectInspectPng,
+    SubjectCaptureFrame,
+    SubjectSegment,
+    SubjectRefine,
+    Asset2dPreview,
+    AssetProjInspect,
+    AssetProjSave,
+    AssetBuildDirect,
+    AssetBuildJob,
+    ProjPreview,
+    ProjPackage,
 }
 
 pub enum StudioReply {
@@ -82,6 +93,16 @@ pub enum StudioReply {
     CardsPngInspected(Result<PngSourceInfo, StudioError>),
     CardsReviewPng(Result<CardReviewPngReceipt, StudioError>),
     CardsExportJob(Result<JobDetail, StudioError>),
+    SubjectPngInspected(Result<PngSourceInfo, StudioError>),
+    SubjectFrameCaptured(Result<CapturedFrameReceipt, StudioError>),
+    SubjectSegmented(Result<SegmentSubjectReceiptDto, StudioError>),
+    SubjectRefined(Result<SubjectMaskPreviewReceipt, StudioError>),
+    Asset2dPreviewed(Result<PreviewAsset2dReceipt, StudioError>),
+    AssetProject(Result<AssetProjectSummary, StudioError>),
+    AssetBuiltDirect(Result<BuildAssetsReceiptDto, StudioError>),
+    AssetBuiltJob(Result<JobDetail, StudioError>),
+    ProjPreviewed(Result<PreviewProjectionReceipt, StudioError>),
+    ProjPackaged(Result<PackageProjectionReceiptDto, StudioError>),
 }
 
 enum WorkerOutcome {
@@ -219,7 +240,25 @@ impl StudioWorker {
             StudioSlot::CardsInspectPng => StudioReply::CardsPngInspected(Err(err)),
             StudioSlot::CardsReviewPng => StudioReply::CardsReviewPng(Err(err)),
             StudioSlot::CardsExportJob => StudioReply::CardsExportJob(Err(err)),
+            StudioSlot::SubjectInspectPng => StudioReply::SubjectPngInspected(Err(err)),
+            StudioSlot::SubjectCaptureFrame => StudioReply::SubjectFrameCaptured(Err(err)),
+            StudioSlot::SubjectSegment => StudioReply::SubjectSegmented(Err(err)),
+            StudioSlot::SubjectRefine => StudioReply::SubjectRefined(Err(err)),
+            StudioSlot::Asset2dPreview => StudioReply::Asset2dPreviewed(Err(err)),
+            StudioSlot::AssetProjInspect | StudioSlot::AssetProjSave => {
+                StudioReply::AssetProject(Err(err))
+            }
+            StudioSlot::AssetBuildDirect => StudioReply::AssetBuiltDirect(Err(err)),
+            StudioSlot::AssetBuildJob => StudioReply::AssetBuiltJob(Err(err)),
+            StudioSlot::ProjPreview => StudioReply::ProjPreviewed(Err(err)),
+            StudioSlot::ProjPackage => StudioReply::ProjPackaged(Err(err)),
         }
+    }
+
+    pub fn cancel_slot(&mut self, slot: StudioSlot) {
+        self.seq += 1;
+        self.latest.insert(slot, self.seq);
+        self.in_flight.remove(&slot);
     }
 
     pub fn drain(&mut self) -> Vec<StudioReply> {

@@ -46,7 +46,7 @@ macro_rules! asset {
     };
 }
 /// Every icon the stylesheets name must be declared, used here or not.
-const ICONS: [(&str, &[u8]); 55] = [
+const ICONS: [(&str, &[u8]); 67] = [
     asset!("assets/design/icons/brand.svg"),
     asset!("assets/design/window/minimize.svg"),
     asset!("assets/design/window/maximize.svg"),
@@ -102,6 +102,18 @@ const ICONS: [(&str, &[u8]); 55] = [
     asset!("assets/design/icons/lock.svg"),
     asset!("assets/design/icons/track-video.svg"),
     asset!("assets/design/icons/track-subtitle.svg"),
+    asset!("assets/design/icons/selection-pointer.svg"),
+    asset!("assets/design/icons/brush-add.svg"),
+    asset!("assets/design/icons/mask-exclude.svg"),
+    asset!("assets/design/icons/hand.svg"),
+    asset!("assets/design/icons/zoom-in.svg"),
+    asset!("assets/design/icons/eye-off.svg"),
+    asset!("assets/design/icons/unlock.svg"),
+    asset!("assets/design/icons/move-view.svg"),
+    asset!("assets/design/icons/file-image.svg"),
+    asset!("assets/design/icons/file-mask.svg"),
+    asset!("assets/design/icons/file-depth.svg"),
+    asset!("assets/design/icons/file-json.svg"),
 ];
 
 pub fn prepare() -> Result<Styles, String> {

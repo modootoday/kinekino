@@ -3,7 +3,7 @@ use super::{KeyInput, Shared, effective_code, focus_id, focused_id, node_hidden_
 use crate::controller::Engine;
 use crate::session::Command;
 use crate::source::View;
-use kinekino_core::studio::{ShortTab, SnapshotTab, StudioWorkspace, SubtitleTab};
+use kinekino_core::studio::{ProjectionTab, ShortTab, SnapshotTab, StudioWorkspace, SubtitleTab};
 use meari_native::infrastructure::document::InteractiveDocument;
 use winit::keyboard::{KeyCode, ModifiersState};
 
@@ -14,6 +14,7 @@ pub(super) struct StudioFocusState {
     subtitles_tab: SubtitleTab,
     snapshot_tab: SnapshotTab,
     short_tab: ShortTab,
+    projection_tab: ProjectionTab,
     inspector_open: bool,
     prior_viewing: Option<String>,
 }
@@ -53,6 +54,7 @@ pub(super) fn sync_studio_focus(
             || st.subtitles.tab != state.subtitles_tab
             || st.snapshot.tab != state.snapshot_tab
             || st.short.tab != state.short_tab
+            || st.projection.tab != state.projection_tab
             || st.inspector_open != state.inspector_open)
         && let Some(fid) = doc.renderer.document.get_focussed_node_id()
         && node_hidden_or_disabled(&doc.renderer.document, fid)
@@ -73,6 +75,13 @@ pub(super) fn sync_studio_focus(
                 ShortTab::Recommend => "studioShortTabRecommend".into(),
                 ShortTab::Batch => "studioShortTabBatch".into(),
             }
+        } else if st.workspace == StudioWorkspace::Projection
+            && st.projection.tab != state.projection_tab
+        {
+            match st.projection.tab {
+                ProjectionTab::Create => "studioProjTabCreate".into(),
+                ProjectionTab::Package => "studioProjTabPackage".into(),
+            }
         } else {
             nav_id(st.workspace)
         };
@@ -85,6 +94,7 @@ pub(super) fn sync_studio_focus(
     state.subtitles_tab = st.subtitles.tab;
     state.snapshot_tab = st.snapshot.tab;
     state.short_tab = st.short.tab;
+    state.projection_tab = st.projection.tab;
     state.inspector_open = st.inspector_open;
 }
 
