@@ -234,6 +234,30 @@ pub(crate) fn pick_video() -> (Option<std::path::PathBuf>, std::time::Duration) 
     (picked, started.elapsed())
 }
 
+/// Shows a save-file dialog for Studio project export (create-only target path).
+pub(crate) fn pick_export_file(
+    default_dir: Option<&str>,
+    default_name: &str,
+) -> Option<std::path::PathBuf> {
+    let mut dialog = rfd::FileDialog::new()
+        .add_filter("kinekino 프로젝트 내보내기", &["json"])
+        .set_file_name(default_name);
+    if let Some(dir) = default_dir.filter(|d| !d.is_empty()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.save_file()
+}
+
+pub(super) fn capture_png(
+    doc: &mut meari_native::infrastructure::document::InteractiveDocument,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    use meari_native::application::Renderer;
+    let viewport = doc.viewport.clone();
+    let rgba = doc.renderer.rasterize(&viewport)?;
+    kinekino_settings_ui::write_png(path, viewport.width, viewport.height, &rgba)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

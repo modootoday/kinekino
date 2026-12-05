@@ -1,7 +1,9 @@
 //! Headless half of the player window: the Meari document, the user's actions read back
 //! from source state as `Command`s, and view updates as props (no remount).
 use crate::catalog::BROWSE_ROWS;
+use crate::source::studio::{STUDIO_BUTTONS, STUDIO_JOB_ROWS, STUDIO_MODEL_ROWS};
 use crate::source::{self, BUTTONS, Prop, View};
+use kinekino_core::studio::{JobStatusFilter, StudioWorkspace};
 use meari::application::source_modules::ModuleProgram;
 use meari::domain::{Value as MeariValue, build::BuildPath, component_state::StateValue};
 use meari_native::domain::{Viewport, widgets::Action};
@@ -102,6 +104,26 @@ pub enum Command {
     SkipSegment,
     /// Forget the marked span and any open start for this item.
     ClearSkip,
+    EnterStudio,
+    ExitStudio,
+    StudioNav(StudioWorkspace),
+    StudioToggleInspector,
+    StudioToggleQueueDrawer,
+    StudioOverviewDetect,
+    StudioQueueRefresh,
+    StudioQueueFilter(JobStatusFilter),
+    StudioQueueSelect(usize),
+    StudioQueueCancel,
+    StudioQueueRetry,
+    StudioModelsRefresh,
+    StudioModelsFilterTask(String),
+    StudioModelsSearch(String),
+    StudioModelsSelect(usize),
+    StudioModelsVerify,
+    StudioExportInspect(String),
+    StudioExportBrowsePath,
+    StudioExportPathChanged(String),
+    StudioExportRun,
 }
 
 pub struct Session {
@@ -110,6 +132,9 @@ pub struct Session {
     seek_at: String,
     volume_at: String,
     query_at: String,
+    model_query_at: String,
+    export_project_at: String,
+    export_path_at: String,
     fixed: bool,
 }
 
@@ -182,7 +207,42 @@ fn command(button: &str) -> Command {
         "browseBack" => Command::BrowseBack,
         "browseRetry" => Command::BrowseRetry,
         "browseLayout" => Command::BrowseLayout,
-        _ => Command::Close,
+        "openStudio" | "studioEntry" => Command::EnterStudio,
+        "studioNavVIEW" => Command::ExitStudio,
+        "studioMin" => Command::Minimize,
+        "studioMax" => Command::Maximize,
+        "studioClose" => Command::Close,
+        "studioInspectorToggle" | "studioInspectorClose" => Command::StudioToggleInspector,
+        "studioQueueFooterToggle" => Command::StudioToggleQueueDrawer,
+        "studioOverviewDetect" => Command::StudioOverviewDetect,
+        "studioOverviewGoQueue" => Command::StudioNav(StudioWorkspace::Queue),
+        "studioOverviewGoModels" => Command::StudioNav(StudioWorkspace::Models),
+        "studioOverviewGoExport" => Command::StudioNav(StudioWorkspace::Export),
+        "studioQueueRefresh" => Command::StudioQueueRefresh,
+        "studioJobFilterAll" => Command::StudioQueueFilter(JobStatusFilter::All),
+        "studioJobFilterRunning" => Command::StudioQueueFilter(JobStatusFilter::Running),
+        "studioJobFilterNeedsInput" => Command::StudioQueueFilter(JobStatusFilter::NeedsInput),
+        "studioJobFilterFailed" => Command::StudioQueueFilter(JobStatusFilter::Failed),
+        "studioJobFilterCompleted" => Command::StudioQueueFilter(JobStatusFilter::Completed),
+        "studioJobRetry" => Command::StudioQueueRetry,
+        "studioJobCancel" => Command::StudioQueueCancel,
+        "studioModelsRefresh" => Command::StudioModelsRefresh,
+        "studioModelTaskAll" => Command::StudioModelsFilterTask("all".into()),
+        "studioModelTaskAsr" => Command::StudioModelsFilterTask("asr".into()),
+        "studioModelTaskOcr" => Command::StudioModelsFilterTask("ocr".into()),
+        "studioModelTaskSubject" => Command::StudioModelsFilterTask("subject".into()),
+        "studioModelTaskDepth" => Command::StudioModelsFilterTask("depth".into()),
+        "studioModelVerify" => Command::StudioModelsVerify,
+        "studioExportBrowse" => Command::StudioExportBrowsePath,
+        "studioExportRun" => Command::StudioExportRun,
+        other => {
+            if let Some(id) = other.strip_prefix("studioNav")
+                && let Some(ws) = StudioWorkspace::from_id(id)
+            {
+                return Command::StudioNav(ws);
+            }
+            Command::Close
+        }
     }
 }
 
@@ -225,6 +285,9 @@ impl Session {
             seek_at: String::new(),
             volume_at: String::new(),
             query_at: String::new(),
+            model_query_at: String::new(),
+            export_project_at: String::new(),
+            export_path_at: String::new(),
             fixed: mockup.is_some(),
         };
         Ok((session, document))
@@ -250,20 +313,37 @@ impl Session {
         let mut out = Vec::new();
         let ids = BUTTONS
             .iter()
+            .chain(STUDIO_BUTTONS.iter())
             .map(|b| (*b).to_owned())
             .chain((0..self.items).map(|i| format!("ep{i}")))
-            .chain((0..BROWSE_ROWS).map(|i| format!("br{i}")));
+            .chain((0..BROWSE_ROWS).map(|i| format!("br{i}")))
+            .chain((0..STUDIO_JOB_ROWS).map(|i| format!("studioJobRow{i}")))
+            .chain((0..STUDIO_MODEL_ROWS).map(|i| format!("studioModelRow{i}")));
         for id in ids {
             let now = count(state.get(&format!("{id}Count")));
             let seen = self.counts.insert(id.clone(), now).unwrap_or_default();
             for _ in seen..now {
                 let index = |p: &str| id.strip_prefix(p).and_then(|i| i.parse().ok());
-                out.push(match (index("ep"), index("br")) {
-                    (Some(i), _) => Command::Item(i),
-                    (_, Some(i)) => Command::BrowseItem(i),
-                    _ if id == "browseSearch" => Command::BrowseSearch(text(state.get("queryAt"))),
-                    _ => command(&id),
-                });
+                out.push(
+                    match (
+                        index("ep"),
+                        index("br"),
+                        index("studioJobRow"),
+                        index("studioModelRow"),
+                    ) {
+                        (Some(i), _, _, _) => Command::Item(i),
+                        (_, Some(i), _, _) => Command::BrowseItem(i),
+                        (_, _, Some(i), _) => Command::StudioQueueSelect(i),
+                        (_, _, _, Some(i)) => Command::StudioModelsSelect(i),
+                        _ if id == "browseSearch" => {
+                            Command::BrowseSearch(text(state.get("queryAt")))
+                        }
+                        _ if id == "studioExportInspect" => {
+                            Command::StudioExportInspect(text(state.get("studioExportProjectAt")))
+                        }
+                        _ => command(&id),
+                    },
+                );
             }
         }
         let seek = text(state.get("seekAt"));
@@ -281,12 +361,28 @@ impl Session {
             self.volume_at = volume;
         }
         self.query_at = text(state.get("queryAt"));
+        let model_q = text(state.get("studioModelQueryAt"));
+        if model_q != self.model_query_at {
+            self.model_query_at = model_q.clone();
+            out.push(Command::StudioModelsSearch(model_q));
+        }
+        self.export_project_at = text(state.get("studioExportProjectAt"));
+        let exp_path = text(state.get("studioExportPathAt"));
+        if exp_path != self.export_path_at {
+            self.export_path_at = exp_path.clone();
+            out.push(Command::StudioExportPathChanged(exp_path));
+        }
         Ok(out)
     }
 
     /// The text typed in the search field (Enter searches it).
     pub fn query(&self) -> &str {
         &self.query_at
+    }
+
+    /// The project ID typed in the Studio Export input.
+    pub fn export_project(&self) -> &str {
+        &self.export_project_at
     }
 }
 

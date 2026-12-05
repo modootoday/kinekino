@@ -268,4 +268,19 @@ fn dynamic_transitions_preserve_valid_accesskit_focus_on_tab_traversal() {
     update(&mut doc, &view);
     doc.renderer.document.clear_focus();
     step_cycle(&mut doc, "transition_fullscreen_hidden", 16);
+
+    view.fullscreen = false;
+    view.controls_visible = true;
+    view.studio.open = true;
+    for ws in [
+        kinekino_core::studio::StudioWorkspace::Overview,
+        kinekino_core::studio::StudioWorkspace::Queue,
+        kinekino_core::studio::StudioWorkspace::Models,
+        kinekino_core::studio::StudioWorkspace::Export,
+    ] {
+        view.studio.workspace = ws;
+        update(&mut doc, &view);
+        doc.renderer.document.clear_focus();
+        step_cycle(&mut doc, &format!("studio_{ws:?}"), 24);
+    }
 }

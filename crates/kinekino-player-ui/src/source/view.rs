@@ -1,6 +1,7 @@
 //! View model and Meari props for the player window.
 use crate::catalog::BROWSE_ROWS;
 use crate::session::clock;
+use crate::source::studio::{StudioView, props::insert_props};
 use std::collections::BTreeMap;
 
 /// Product name shown in the title bar and on the start screen (mockup names are sample data).
@@ -67,6 +68,7 @@ pub struct View {
     /// on (field rules: auto next needs an explicit setting).
     pub auto_next: bool,
     pub skip_offer: bool, // Inside the marked skip span (controller/skip.rs).
+    pub studio: StudioView,
 }
 
 impl Default for View {
@@ -106,6 +108,7 @@ impl Default for View {
             has_browse_plugin: false,
             auto_next: false,
             skip_offer: false,
+            studio: StudioView::default(),
         }
     }
 }
@@ -192,7 +195,8 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
     let error_empty = view.browse_rows.is_empty() && view.browse_mood == "error";
     let browse_search_active = view.browse_search && !error_empty;
     let browse_layout_visible = view.browse_search && !view.browse_rows.is_empty();
-    let panel_visible = view.panel_open && !view.fullscreen;
+    let viewing = !view.studio.open;
+    let panel_visible = viewing && view.panel_open && !view.fullscreen;
     let mut out = BTreeMap::from([
         ("context".to_owned(), Prop::Text(context)),
         ("title".to_owned(), Prop::Text(view.title.clone())),
@@ -264,7 +268,7 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
         ("noBrowseErrorAction".to_owned(), Prop::Bool(!error_empty)),
         (
             "noBrowseSearch".to_owned(),
-            Prop::Bool(!browse_search_active),
+            Prop::Bool(!viewing || !browse_search_active),
         ),
         (
             "searchClass".to_owned(),
@@ -274,47 +278,53 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
                 "kk-browse-search kk-collapsed".into()
             }),
         ),
-        ("browseTab".to_owned(), tab(view.browsing)),
+        ("browseTab".to_owned(), tab(viewing && view.browsing)),
         (
             "browseSearchTab".to_owned(),
-            tab(view.browsing && browse_search_active),
+            tab(viewing && view.browsing && browse_search_active),
         ),
         (
             "browseLayoutTab".to_owned(),
-            tab(view.browsing && browse_layout_visible),
+            tab(viewing && view.browsing && browse_layout_visible),
         ),
         (
             "browseMoreTab".to_owned(),
-            tab(view.browsing && view.browse_more),
+            tab(viewing && view.browsing && view.browse_more),
         ),
         (
             "browseEmptyTab".to_owned(),
-            tab(view.browsing && empty_idle),
+            tab(viewing && view.browsing && empty_idle),
         ),
         (
             "browseErrorTab".to_owned(),
-            tab(view.browsing && error_empty),
+            tab(viewing && view.browsing && error_empty),
         ),
-        ("chromeTab".to_owned(), tab(!view.fullscreen)),
-        ("skipTab".to_owned(), tab(view.has_media && view.skip_offer)),
+        ("chromeTab".to_owned(), tab(viewing && !view.fullscreen)),
+        (
+            "skipTab".to_owned(),
+            tab(viewing && view.has_media && view.skip_offer),
+        ),
         (
             "startOpenTab".to_owned(),
-            tab(!view.has_media && !view.browsing),
+            tab(viewing && !view.has_media && !view.browsing),
         ),
         (
             "startBrowseTab".to_owned(),
-            tab(!view.has_media && !view.browsing && view.has_browse_plugin),
+            tab(viewing && !view.has_media && !view.browsing && view.has_browse_plugin),
         ),
         (
             "transportTab".to_owned(),
-            tab(view.controls_visible || !view.has_media),
+            tab(viewing && (view.controls_visible || !view.has_media)),
         ),
         ("panelTab".to_owned(), tab(panel_visible)),
-        ("menuTab".to_owned(), tab(view.menu_open)),
-        ("contextTab".to_owned(), tab(view.context_menu.is_some())),
+        ("menuTab".to_owned(), tab(viewing && view.menu_open)),
+        (
+            "contextTab".to_owned(),
+            tab(viewing && view.context_menu.is_some()),
+        ),
         (
             "ctxBrowseTab".to_owned(),
-            tab(view.context_menu.is_some() && view.has_browse_plugin),
+            tab(viewing && view.context_menu.is_some() && view.has_browse_plugin),
         ),
         (
             "rowsClass".to_owned(),
@@ -398,10 +408,17 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
             "rootClass".to_owned(),
             // M1-V2: when the transport is shown, CSS lifts #subtitle/#notice above the
             // chrome with --aw-transport-height (skip-offer family). Hidden → no class.
-            t(if view.controls_visible || !view.has_media {
-                "kk-player-root aw-viewing-read-root aw-viewing-panel-closed kk-controls-up"
-            } else {
-                "kk-player-root aw-viewing-read-root aw-viewing-panel-closed"
+            t(match (viewing, view.controls_visible || !view.has_media) {
+                (true, true) => {
+                    "kk-player-root aw-viewing-read-root aw-viewing-panel-closed kk-controls-up"
+                }
+                (true, false) => "kk-player-root aw-viewing-read-root aw-viewing-panel-closed",
+                (false, true) => {
+                    "kk-player-root aw-viewing-read-root aw-viewing-panel-closed kk-controls-up kk-off"
+                }
+                (false, false) => {
+                    "kk-player-root aw-viewing-read-root aw-viewing-panel-closed kk-off"
+                }
             }),
         ),
         (
@@ -494,7 +511,10 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
             Prop::Text(row.cloned().unwrap_or_default()),
         );
         out.insert(format!("noBr{i}"), Prop::Bool(row.is_none()));
-        out.insert(format!("brTab{i}"), tab(view.browsing && row.is_some()));
+        out.insert(
+            format!("brTab{i}"),
+            tab(viewing && view.browsing && row.is_some()),
+        );
     }
     for i in 0..view.playlist.len() {
         let current = view.current == Some(i);
@@ -504,6 +524,7 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
             t(if current { "true" } else { "false" }),
         );
     }
+    insert_props(view, &mut out);
     out
 }
 

@@ -406,3 +406,26 @@ fn hidden_transport_skip_offer_and_chrome_clear_focus_and_keep_accesskit_valid()
     h.hide("skipSegment", |v| v.skip_offer = false);
     h.hide("close", |v| v.fullscreen = true);
 }
+
+#[test]
+fn studio_enter_exit_restores_prior_focus_and_isolates_player_shortcuts() {
+    let mut v = base_view(false, true);
+    v.studio.open = false;
+    let mut h = SharedHarness::new(v);
+    h.focus("studioEntry");
+    h.shared.run(Command::EnterStudio);
+    h.reproject();
+    assert!(h.shared.controller.view.studio.open);
+    assert_eq!(h.focused().as_deref(), Some("studioNavSEG"));
+
+    // Viewing playback Space shortcut must NOT trigger PlayPause while in Studio.
+    assert!(!h.key(ModifiersState::empty(), KeyCode::Space, true));
+    assert!(!h.shared.controller.view.playing);
+
+    // Esc exits Studio (when inspector is closed) and restores #studioEntry.
+    h.shared.controller.view.studio.inspector_open = false;
+    h.reproject();
+    assert!(h.key(ModifiersState::empty(), KeyCode::Escape, true));
+    assert!(!h.shared.controller.view.studio.open);
+    assert_eq!(h.focused().as_deref(), Some("studioEntry"));
+}

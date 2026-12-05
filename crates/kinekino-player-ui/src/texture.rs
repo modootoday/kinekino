@@ -1,6 +1,7 @@
 //! `VideoSurface` → Meari raster texture. The video element's laid-out box decides the
 //! frame size; a frame is pulled only when the surface has a new one or the box resized,
 //! and is painted by Meari's image path (honouring CSS `object-fit`).
+use crate::source::View;
 use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData};
 use kinekino_core::playback::{RgbaFrame, VideoSurface};
 use kinekino_core::port::error::{ErrorCode, PortError, PortResult};
@@ -8,8 +9,40 @@ use linebender_resource_handle::Blob;
 use meari_native::infrastructure::document::InteractiveDocument;
 use std::sync::Arc;
 
-/// Element id the player source gives its video box.
+/// A surface whose readiness was already read (and latched) by the host.
+pub(crate) struct Latched<'a, E: crate::controller::Engine> {
+    pub inner: &'a mut E,
+    pub ready: bool,
+}
+
+impl<E: crate::controller::Engine> VideoSurface for Latched<'_, E> {
+    fn frame_ready(&mut self) -> PortResult<bool> {
+        Ok(self.ready)
+    }
+    fn render(&mut self, frame: &mut RgbaFrame) -> PortResult<()> {
+        self.inner.render(frame)
+    }
+}
+
+/// Element id the player source gives its viewing video box.
 pub const VIDEO_ID: &str = "video";
+/// Element id the Studio source gives its stage video box.
+pub const STUDIO_VIDEO_ID: &str = "studioVideo";
+
+/// Returns the active video element ID for `view`, or `None` if no video stage is shown.
+pub fn active_video_id(view: &View) -> Option<&'static str> {
+    if !view.has_media {
+        return None;
+    }
+    if view.studio.open {
+        view.studio
+            .workspace
+            .has_video_stage()
+            .then_some(STUDIO_VIDEO_ID)
+    } else {
+        Some(VIDEO_ID)
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct VideoTexture {
@@ -17,8 +50,11 @@ pub struct VideoTexture {
     uploads: u64,
 }
 
-fn missing() -> PortError {
-    PortError::new(ErrorCode::InvalidInput, "Player video element is missing")
+fn missing(id: &str) -> PortError {
+    PortError::new(
+        ErrorCode::InvalidInput,
+        format!("Player video element #{id} is missing"),
+    )
 }
 
 impl VideoTexture {
@@ -27,22 +63,37 @@ impl VideoTexture {
         self.uploads
     }
 
-    /// Size in pixels of the video box after the last layout; `None` before layout.
-    pub fn target_size(document: &InteractiveDocument) -> PortResult<Option<(u32, u32)>> {
+    /// Size in pixels of the target video box after the last layout; `None` before layout.
+    pub fn target_size_at(
+        document: &InteractiveDocument,
+        element_id: &str,
+    ) -> PortResult<Option<(u32, u32)>> {
         let dom = &document.renderer.document;
-        let id = dom.get_element_by_id(VIDEO_ID).ok_or_else(missing)?;
-        let size = dom.get_node(id).ok_or_else(missing)?.final_layout().size;
+        let id = dom
+            .get_element_by_id(element_id)
+            .ok_or_else(|| missing(element_id))?;
+        let size = dom
+            .get_node(id)
+            .ok_or_else(|| missing(element_id))?
+            .final_layout()
+            .size;
         let (w, h) = (size.width.round() as u32, size.height.round() as u32);
         Ok((w > 0 && h > 0).then_some((w, h)))
     }
 
-    /// Pulls a frame into the video element when one is due. Returns whether it uploaded.
-    pub fn upload(
+    /// Size in pixels of the viewing video box after the last layout; `None` before layout.
+    pub fn target_size(document: &InteractiveDocument) -> PortResult<Option<(u32, u32)>> {
+        Self::target_size_at(document, VIDEO_ID)
+    }
+
+    /// Pulls a frame into `element_id` when one is due. Returns whether it uploaded.
+    pub fn upload_at(
         &mut self,
         document: &mut InteractiveDocument,
         surface: &mut dyn VideoSurface,
+        element_id: &str,
     ) -> PortResult<bool> {
-        let Some((w, h)) = Self::target_size(document)? else {
+        let Some((w, h)) = Self::target_size_at(document, element_id)? else {
             return Ok(false);
         };
         let resized = self
@@ -58,9 +109,11 @@ impl VideoTexture {
         };
         surface.render(&mut frame)?;
         let dom = &mut document.renderer.document;
-        let id = dom.get_element_by_id(VIDEO_ID).ok_or_else(missing)?;
-        let node = dom.get_node_mut(id).ok_or_else(missing)?;
-        let element = node.element_data_mut().ok_or_else(missing)?;
+        let id = dom
+            .get_element_by_id(element_id)
+            .ok_or_else(|| missing(element_id))?;
+        let node = dom.get_node_mut(id).ok_or_else(|| missing(element_id))?;
+        let element = node.element_data_mut().ok_or_else(|| missing(element_id))?;
         element.special_data =
             SpecialElementData::Image(Box::new(ImageData::Raster(RasterImageData {
                 width: w,
@@ -71,5 +124,14 @@ impl VideoTexture {
         self.frame = Some(frame);
         self.uploads += 1;
         Ok(true)
+    }
+
+    /// Pulls a frame into the viewing video element when one is due.
+    pub fn upload(
+        &mut self,
+        document: &mut InteractiveDocument,
+        surface: &mut dyn VideoSurface,
+    ) -> PortResult<bool> {
+        self.upload_at(document, surface, VIDEO_ID)
     }
 }

@@ -163,9 +163,12 @@ impl<E: Engine> Controller<E> {
     /// Waits for the plugin call and the open in flight (headless use and tests).
     pub fn finish(&mut self) {
         let deadline = Instant::now() + FINISH_WITHIN;
-        while (self.pending.is_some() || self.opening.is_some()) && Instant::now() < deadline {
+        while (self.pending.is_some() || self.opening.is_some() || self.view.studio.busy)
+            && Instant::now() < deadline
+        {
             self.settle(Some(Duration::from_secs(10)));
-            if !self.settle_open() && self.opening.is_some() {
+            self.poll_studio();
+            if !self.settle_open() && (self.opening.is_some() || self.view.studio.busy) {
                 std::thread::sleep(Duration::from_millis(5));
             }
         }

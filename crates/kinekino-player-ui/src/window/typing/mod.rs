@@ -12,6 +12,7 @@ use meari_native::infrastructure::document::InteractiveDocument;
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 
+mod studio;
 #[cfg(test)]
 mod tests;
 
@@ -53,6 +54,7 @@ pub(super) struct FocusTracker {
     error_empty: bool,
     menu: bool,
     context: bool,
+    studio: studio::StudioFocusState,
 }
 
 fn effective_code(key: KeyInput<'_>) -> Option<KeyCode> {
@@ -65,13 +67,13 @@ fn effective_code(key: KeyInput<'_>) -> Option<KeyCode> {
     }
 }
 
-fn focused_id(doc: &InteractiveDocument) -> Option<String> {
+pub(super) fn focused_id(doc: &InteractiveDocument) -> Option<String> {
     let dom = &*doc.renderer.document;
     let id = dom.get_focussed_node_id()?;
     dom.get_node(id)?.attr(local_name!("id")).map(str::to_owned)
 }
 
-fn focus_id(doc: &mut InteractiveDocument, id: &str) -> bool {
+pub(super) fn focus_id(doc: &mut InteractiveDocument, id: &str) -> bool {
     let dom = &mut doc.renderer.document;
     let Some(node_id) = dom.get_element_by_id(id) else {
         return false;
@@ -132,7 +134,7 @@ fn focused_menu_item_id(doc: &InteractiveDocument, menu_id: &str) -> Option<Stri
         .map(|(_, id)| id)
 }
 
-fn node_hidden_or_disabled(dom: &blitz_dom::BaseDocument, id: NodeId) -> bool {
+pub(super) fn node_hidden_or_disabled(dom: &blitz_dom::BaseDocument, id: NodeId) -> bool {
     let Some(node) = dom.get_node(id) else {
         return true;
     };
@@ -144,7 +146,11 @@ fn node_hidden_or_disabled(dom: &blitz_dom::BaseDocument, id: NodeId) -> bool {
     let hidden_class = |c: &str| {
         matches!(
             c,
-            "kk-off" | "kk-collapsed" | "aw-controls-hidden" | "aw-episodes-closed"
+            "kk-off"
+                | "kk-studio-off"
+                | "kk-collapsed"
+                | "aw-controls-hidden"
+                | "aw-episodes-closed"
         )
     };
     let mut cur = Some(id);
@@ -274,8 +280,11 @@ fn guard_hidden_focus(doc: &mut InteractiveDocument, view: &View) {
 /// Syncs DOM focus on menu open, deferred arrow/Tab/Esc steps, and browse enter/exit,
 /// then ensures DOM focus never remains on a hidden or disabled element.
 pub(super) fn sync_focus(doc: &mut InteractiveDocument, view: &View, tracker: &mut FocusTracker) {
-    sync_menu_focus(doc, view, tracker);
-    sync_browse_focus(doc, view, tracker);
+    studio::sync_studio_focus(doc, view, &mut tracker.studio);
+    if !view.studio.open {
+        sync_menu_focus(doc, view, tracker);
+        sync_browse_focus(doc, view, tracker);
+    }
     if let Some(mv) = tracker.pending_menu_move.take()
         && let Some(id) = view
             .menu_open
@@ -372,6 +381,9 @@ impl<E: Engine> Shared<E> {
 
     /// True when the key event was handled here and must not also reach `driver.window_event`.
     pub(super) fn suppress_key(&mut self, mods: ModifiersState, key: KeyInput<'_>) -> bool {
+        if self.controller.view.studio.open {
+            return self.studio_key(mods, key);
+        }
         let code = effective_code(key);
         if !key.pressed {
             return (self.menu_open() && code.is_some_and(menu_handles))
