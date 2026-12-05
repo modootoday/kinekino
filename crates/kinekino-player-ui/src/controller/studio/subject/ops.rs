@@ -7,6 +7,9 @@ use kinekino_core::studio::{
     SegmentSubjectReceiptDto, SegmentSubjectRequestDto, StudioError, SubjectMaskPreviewReceipt,
 };
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static CAPTURE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub(super) fn browse_png(
     purpose: StudioFilePick,
@@ -63,8 +66,12 @@ pub(super) fn capture_current<E: Engine>(ctl: &mut Controller<E>) {
         return;
     };
     let pts = (ctl.view.position.max(0.0) * 1_000_000.0).round() as u64;
+    let seq = CAPTURE_SEQ.fetch_add(1, Ordering::Relaxed);
     let out_path = std::env::temp_dir()
-        .join(format!("kinekino-subj-{}-{pts}.png", std::process::id()))
+        .join(format!(
+            "kinekino-subj-{}-{pts}-{seq}.png",
+            std::process::id()
+        ))
         .to_string_lossy()
         .into_owned();
     let req = CaptureFrameRequest {
@@ -85,6 +92,12 @@ pub(super) fn capture_current<E: Engine>(ctl: &mut Controller<E>) {
 
 pub(super) fn add_point_from_inputs<E: Engine>(ctl: &mut Controller<E>) {
     let sb = &ctl.view.studio.subject;
+    if sb.tool.as_stroke_tool().is_none() {
+        ctl.view.studio.subject.notice =
+            "좌표 적용 전 보정 도구(포함/제외/브러시)를 선택하세요.".into();
+        ctl.view.studio.subject.notice_kind = "warning";
+        return;
+    }
     let (Ok(x), Ok(y)) = (
         sb.point_x_input.trim().parse::<i32>(),
         sb.point_y_input.trim().parse::<i32>(),

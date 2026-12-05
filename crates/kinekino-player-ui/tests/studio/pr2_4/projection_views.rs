@@ -56,7 +56,8 @@ fn projection_create_and_package_enforce_relative_units_angle_clamp_research_gat
     assert!(is_disabled(&doc, "#studioProjFull3dDisabled"));
     assert!(is_disabled(&doc, "#studioProjRiggingDisabled"));
 
-    // 2. Inactive Package tab inputs must have tabIndex=-1 and NO display:none ancestor!
+    // 2. Inactive Package tab inputs must have tabIndex=-1 and NO display:none ancestor,
+    //    and inactive #studioProjPackagePanel must have visibility=hidden & pointer-events=none (F2).
     assert_eq!(tabindex(&doc, "#studioProjOutDir").as_deref(), Some("-1"));
     assert_eq!(
         tabindex(&doc, "#studioProjOpacityInput").as_deref(),
@@ -64,6 +65,34 @@ fn projection_create_and_package_enforce_relative_units_angle_clamp_research_gat
     );
     assert!(!has_display_none_ancestor(&doc, "#studioProjOutDir"));
     assert!(!has_display_none_ancestor(&doc, "#studioProjOpacityInput"));
+    {
+        let base = &*doc.renderer.document;
+        let create_id = base
+            .query_selector("#studioProjCreatePanel")
+            .unwrap()
+            .unwrap();
+        let pkg_id = base
+            .query_selector("#studioProjPackagePanel")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            base.resolved_style_value(create_id, "visibility"),
+            "visible"
+        );
+        assert_eq!(base.resolved_style_value(pkg_id, "visibility"), "hidden");
+        assert_eq!(base.resolved_style_value(pkg_id, "pointer-events"), "none");
+    }
+
+    // 2b. ManualPlaneOnly disables/rejects Metric depth (F5).
+    assert!(is_disabled(&doc, "#studioProjKindMetric"));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::SetDepthKind(ProjectionDepthKindDto::Metric),
+    ));
+    assert_eq!(
+        c.view.studio.projection.depth_kind,
+        ProjectionDepthKindDto::Relative
+    );
+    assert_eq!(c.view.studio.projection.notice_kind, "warning");
 
     // 3. Constrained angle preview clamping (yaw [-30, 30], pitch [-20, 20]) & preview upload.
     c.apply(Command::StudioProjection(
@@ -112,9 +141,31 @@ fn projection_create_and_package_enforce_relative_units_angle_clamp_research_gat
         ));
     }
 
-    // 4. Switch to Metric depth -> meter inputs enabled; invalid bounds blocked before call.
+    // 4. MockEstimateDepth + Metric disables meter inputs and sends None consistently;
+    //    DepthPng + Metric enables meter inputs, blocks invalid bounds, and sends [min, max].
     c.apply(Command::StudioProjection(
         StudioProjectionCommand::SetDepthKind(ProjectionDepthKindDto::Metric),
+    ));
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    assert!(is_disabled(&doc, "#studioProjMetricMin"));
+    assert!(is_disabled(&doc, "#studioProjMetricMax"));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::PreviewRefresh,
+    ));
+    settle_all(&mut c);
+    {
+        let st = state.lock().unwrap();
+        let last = st.preview_projection_calls.last().unwrap();
+        assert_eq!(last.metric_bounds_meters, None);
+    }
+
+    let depth_png = dir.join("depth.png");
+    std::fs::write(&depth_png, b"depth").unwrap();
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::SelectDepthSource(ProjectionDepthSourceKind::DepthPng),
+    ));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::DepthPngPathChanged(depth_png.to_string_lossy().into_owned()),
     ));
     doc.update_module_props(meari_props(&c.view)).unwrap();
     assert!(!is_disabled(&doc, "#studioProjMetricMin"));
@@ -125,32 +176,69 @@ fn projection_create_and_package_enforce_relative_units_angle_clamp_research_gat
     c.apply(Command::StudioProjection(
         StudioProjectionCommand::MetricMaxChanged("2.0".into()),
     ));
+    let preview_count_before_bad = state.lock().unwrap().preview_projection_calls.len();
     c.apply(Command::StudioProjection(
         StudioProjectionCommand::PreviewRefresh,
     ));
     settle_all(&mut c);
     assert_eq!(
         state.lock().unwrap().preview_projection_calls.len(),
-        preview_count_before
+        preview_count_before_bad
     );
     assert_eq!(c.view.studio.projection.notice_kind, "warning");
 
-    // Switch back to Relative -> clears meter inputs.
+    // Valid DepthPng Metric bounds [1.0, 4.5] carry consistently through PreviewRefresh.
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::MetricMinChanged("1.0".into()),
+    ));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::MetricMaxChanged("4.5".into()),
+    ));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::PreviewRefresh,
+    ));
+    settle_all(&mut c);
+    {
+        let st = state.lock().unwrap();
+        let last = st.preview_projection_calls.last().unwrap();
+        assert_eq!(last.metric_bounds_meters, Some([1.0, 4.5]));
+    }
+
+    // Switch back to Relative -> clears meter inputs, then restore MockEstimateDepth + Relative.
     c.apply(Command::StudioProjection(
         StudioProjectionCommand::SetDepthKind(ProjectionDepthKindDto::Relative),
     ));
     assert!(c.view.studio.projection.metric_min_input.is_empty());
 
-    // 5. Switch to Package tab -> Create inputs gated with tabIndex=-1 & NO display:none.
+    // 5. Switch to Package tab -> Create inputs gated with tabIndex=-1 & NO display:none,
+    //    and inactive #studioProjCreatePanel has visibility=hidden & pointer-events=none (F2).
     activate(&mut doc, "studioProjTabPackage").unwrap();
     for cmd in session.commands(&doc).unwrap() {
         c.apply(cmd);
     }
     assert_eq!(c.view.studio.projection.tab, ProjectionTab::Package);
     doc.update_module_props(meari_props(&c.view)).unwrap();
+    doc.renderer.rasterize(&vp).unwrap();
     assert_eq!(tabindex(&doc, "#studioProjRgbPath").as_deref(), Some("-1"));
     assert!(!has_display_none_ancestor(&doc, "#studioProjRgbPath"));
     assert_eq!(tabindex(&doc, "#studioProjOutDir").as_deref(), Some("0"));
+    {
+        let base = &*doc.renderer.document;
+        let create_id = base
+            .query_selector("#studioProjCreatePanel")
+            .unwrap()
+            .unwrap();
+        let pkg_id = base
+            .query_selector("#studioProjPackagePanel")
+            .unwrap()
+            .unwrap();
+        assert_eq!(base.resolved_style_value(create_id, "visibility"), "hidden");
+        assert_eq!(
+            base.resolved_style_value(create_id, "pointer-events"),
+            "none"
+        );
+        assert_eq!(base.resolved_style_value(pkg_id, "visibility"), "visible");
+    }
 
     // Export requires confirmed consent.
     c.apply(Command::StudioProjection(
@@ -176,6 +264,48 @@ fn projection_create_and_package_enforce_relative_units_angle_clamp_research_gat
     assert!(pkg_after.contains("projection.json"));
     assert!(pkg_after.contains("unverified"));
     assert!(pkg_after.contains("unreviewed"));
+
+    // 5b. ExportPackage Metric consistency: MockEstimateDepth sends None, DepthPng sends [1.0, 4.5].
+    let out_dir_mock = dir.join("pkg-mock-metric");
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::SelectDepthSource(ProjectionDepthSourceKind::MockEstimateDepth),
+    ));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::SetDepthKind(ProjectionDepthKindDto::Metric),
+    ));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::OutDirChanged(out_dir_mock.to_string_lossy().into_owned()),
+    ));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::ExportPackage,
+    ));
+    settle_all(&mut c);
+    let out_dir_png = dir.join("pkg-png-metric");
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::SelectDepthSource(ProjectionDepthSourceKind::DepthPng),
+    ));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::MetricMinChanged("1.0".into()),
+    ));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::MetricMaxChanged("4.5".into()),
+    ));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::OutDirChanged(out_dir_png.to_string_lossy().into_owned()),
+    ));
+    c.apply(Command::StudioProjection(
+        StudioProjectionCommand::ExportPackage,
+    ));
+    settle_all(&mut c);
+    {
+        let st = state.lock().unwrap();
+        assert_eq!(st.package_projection_calls.len(), 3);
+        assert_eq!(st.package_projection_calls[1].metric_bounds_meters, None);
+        assert_eq!(
+            st.package_projection_calls[2].metric_bounds_meters,
+            Some([1.0, 4.5])
+        );
+    }
 
     // 6. Responsive overflow check across 3 resolutions on both tabs.
     for tab in ProjectionTab::ALL {

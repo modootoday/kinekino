@@ -124,11 +124,22 @@ fn asset2d_excludes_mockup_fakes_handles_layers_lock_zoom_pan_and_build() {
     assert!(is_disabled(&doc, "#studioAsset2dFeather"));
     assert!(is_disabled(&doc, "#studioAsset2dTrimToggle"));
 
-    // Locked layer blocks controller edit attempt.
+    // Locked layer blocks controller edit & move attempts (Minor 3).
     c.apply(Command::StudioAsset2d(
         StudioAsset2dCommand::ThresholdChanged("128".into()),
     ));
     assert_eq!(c.view.studio.asset2d.layers[0].mask_threshold, 0.0);
+    c.apply(Command::StudioAsset2d(StudioAsset2dCommand::MoveLayerDown));
+    assert_eq!(c.view.studio.asset2d.layers[0].layer_id, "fg");
+    assert_eq!(c.view.studio.asset2d.selected_layer, 0);
+    assert_eq!(c.view.studio.asset2d.notice_kind, "warning");
+    // Unlocked target moving onto locked neighbor is also blocked.
+    c.apply(Command::StudioAsset2d(StudioAsset2dCommand::SelectLayer(1)));
+    c.apply(Command::StudioAsset2d(StudioAsset2dCommand::MoveLayerUp));
+    assert_eq!(c.view.studio.asset2d.layers[0].layer_id, "fg");
+    assert_eq!(c.view.studio.asset2d.selected_layer, 1);
+    assert_eq!(c.view.studio.asset2d.notice_kind, "warning");
+    c.apply(Command::StudioAsset2d(StudioAsset2dCommand::SelectLayer(0)));
 
     // Unlock and apply threshold / feather / Premultiplied / PivotPreset::Bottom / trim.
     c.apply(Command::StudioAsset2d(

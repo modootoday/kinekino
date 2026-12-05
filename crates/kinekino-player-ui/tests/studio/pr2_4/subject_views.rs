@@ -96,7 +96,21 @@ fn subject_excludes_mockup_fakes_supports_tools_undo_cancel_consent_and_raster_u
     assert!(insp_text.contains("25.0%"));
     assert!(insp_text.contains("track-1"));
 
-    // 4. IncludePoint / BrushAdd / Eraser + Undo stack + view modes.
+    // 4. Default Pointer tool click must NOT push a stroke or enable Undo/Clear (F4).
+    assert_eq!(c.view.studio.subject.tool, SubjectUiTool::Pointer);
+    c.apply(Command::StudioSubject(StudioSubjectCommand::CanvasClick {
+        x: 12,
+        y: 18,
+    }));
+    settle_all(&mut c);
+    assert!(c.view.studio.subject.strokes.is_empty());
+    assert_eq!(c.view.studio.subject.point_x_input, "12");
+    assert_eq!(c.view.studio.subject.point_y_input, "18");
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    assert!(is_disabled(&doc, "#studioSubjectUndo"));
+    assert!(is_disabled(&doc, "#studioSubjectClearStrokes"));
+
+    // 4b. IncludePoint / BrushAdd / Eraser + Undo stack + view modes.
     c.apply(Command::StudioSubject(StudioSubjectCommand::SelectTool(
         SubjectUiTool::IncludePoint,
     )));
@@ -146,13 +160,51 @@ fn subject_excludes_mockup_fakes_supports_tools_undo_cancel_consent_and_raster_u
     assert!(!c.view.studio.busy);
     assert!(c.view.studio.subject.notice.contains("취소"));
 
-    // 6. Responsive overflow check across 3 resolutions.
+    // 5b. Repeated CaptureCurrentFrame at identical playhead uses unique sequence paths.
+    let media_file = dir.join("clip.mp4");
+    std::fs::write(&media_file, b"video").unwrap();
+    c.open(&media_file);
+    c.view.position = 4.5;
+    c.apply(Command::StudioSubject(
+        StudioSubjectCommand::CaptureCurrentFrame,
+    ));
+    settle_all(&mut c);
+    c.apply(Command::StudioSubject(
+        StudioSubjectCommand::CaptureCurrentFrame,
+    ));
+    settle_all(&mut c);
+    {
+        let st = state.lock().unwrap();
+        assert_eq!(st.capture_calls.len(), 2);
+        assert_ne!(
+            st.capture_calls[0].output_path,
+            st.capture_calls[1].output_path
+        );
+    }
+
+    // 6. Responsive overflow check across 3 resolutions (including #studioSubjectTrackDisabled).
     for (w, h) in [(960, 540), (1280, 720), (1920, 1080)] {
         let (_, mut rdoc) = Session::mount(&c.view).unwrap();
         let rvp = set_doc_viewport(&mut rdoc, w, h);
         rdoc.update_module_props(meari_props(&c.view)).unwrap();
         rdoc.renderer.rasterize(&rvp).unwrap();
         assert_panel_no_overflow(&rdoc, "#studioSubjectPanel", &format!("Subject@{w}x{h}"));
+
+        let base = &*rdoc.renderer.document;
+        let btn_id = base
+            .query_selector("#studioSubjectTrackDisabled")
+            .unwrap()
+            .unwrap();
+        let btn_node = base.get_node(btn_id).unwrap();
+        let parent_node = base.get_node(btn_node.parent.unwrap()).unwrap();
+        let btn_l = *btn_node.final_layout();
+        let parent_l = *parent_node.final_layout();
+        assert!(
+            btn_l.location.x + btn_l.size.width <= parent_l.size.width + 1.0,
+            "Subject@{w}x{h}: #studioSubjectTrackDisabled overflows parent: btn_right={} > parent_w={}",
+            btn_l.location.x + btn_l.size.width,
+            parent_l.size.width
+        );
     }
 
     let _ = std::fs::remove_dir_all(&dir);

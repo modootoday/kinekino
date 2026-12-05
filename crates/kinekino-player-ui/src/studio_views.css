@@ -16,7 +16,8 @@
 .kk-studio-field-row { display: flex; align-items: center; gap: var(--aw-space-2); flex-wrap: wrap; min-width: 0; }
 .kk-studio-field-row .aw-text-input.kk-studio-grow { flex: 1 1 80px; min-width: 80px; width: 0; overflow: hidden; }
 .kk-studio-field-label { flex: 0 0 var(--aw-field-label-width); color: var(--aw-text-secondary); font-size: var(--aw-font-small); }
-.kk-studio-actions { display: flex; flex-wrap: wrap; gap: var(--aw-space-2); }
+.kk-studio-actions { display: flex; flex-wrap: wrap; gap: var(--aw-space-2); min-width: 0; }
+.kk-studio-actions .aw-button { max-width: 100%; white-space: normal; text-align: left; }
 .kk-studio-pre { margin: 0; padding: var(--aw-space-2); border: var(--aw-border-thin) solid var(--aw-border-subtle); border-radius: var(--aw-radius-small); background: var(--aw-surface-field); font-family: var(--aw-font-mono); font-size: var(--aw-font-small); overflow-wrap: anywhere; white-space: pre-wrap; }
 .kk-studio-list { display: flex; flex-direction: column; gap: var(--aw-space-1); min-height: 0; overflow: auto; }
 .kk-studio-item { display: flex; align-items: center; justify-content: space-between; gap: var(--aw-space-2); width: 100%; min-height: var(--aw-control); padding: var(--aw-space-2) var(--aw-space-3); border: var(--aw-border-thin) solid var(--aw-border-control); border-radius: var(--aw-radius-control); background: var(--aw-surface-field); color: var(--aw-text); text-align: left; }

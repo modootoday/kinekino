@@ -97,6 +97,22 @@ pub(super) fn move_layer<E: Engine>(ctl: &mut Controller<E>, up: bool) {
         }
         idx + 1
     };
+    if a.layers[idx].locked {
+        a.notice = format!(
+            "잠긴 레이어({})는 순서를 변경할 수 없습니다.",
+            a.layers[idx].layer_id
+        );
+        a.notice_kind = "warning";
+        return;
+    }
+    if a.layers[target].locked {
+        a.notice = format!(
+            "잠긴 레이어({})와 순서를 바꿀 수 없습니다.",
+            a.layers[target].layer_id
+        );
+        a.notice_kind = "warning";
+        return;
+    }
     a.layers.swap(idx, target);
     a.selected_layer = target;
     refresh_if_ready(ctl);

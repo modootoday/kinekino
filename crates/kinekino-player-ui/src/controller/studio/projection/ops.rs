@@ -62,14 +62,28 @@ fn validate_params(p: &StudioProjectionView) -> Result<ParsedParams, String> {
     if p.source_rgb_path.trim().is_empty() {
         return Err("RGB PNG 경로를 먼저 지정하세요 (NeedsInput).".into());
     }
-    let metric_bounds = if p.depth_kind == ProjectionDepthKindDto::Metric {
+    if p.depth_source_kind == ProjectionDepthSourceKind::ManualPlaneOnly
+        && p.depth_kind == ProjectionDepthKindDto::Metric
+    {
+        return Err("수동 평면(ManualPlaneOnly)은 미터 깊이(Metric)를 지원하지 않습니다.".into());
+    }
+    let metric_bounds = if p.depth_kind == ProjectionDepthKindDto::Metric
+        && p.depth_source_kind == ProjectionDepthSourceKind::DepthPng
+    {
         let (Ok(min_m), Ok(max_m)) = (
             p.metric_min_input.trim().parse::<f64>(),
             p.metric_max_input.trim().parse::<f64>(),
         ) else {
             return Err("미터 깊이는 유한한 양수 [min, max]를 입력해야 합니다.".into());
         };
-        if !min_m.is_finite() || !max_m.is_finite() || min_m <= 0.0 || min_m > max_m {
+        if !min_m.is_finite()
+            || !max_m.is_finite()
+            || min_m <= 0.0
+            || min_m > max_m
+            || !(min_m as f32).is_finite()
+            || !(max_m as f32).is_finite()
+            || (min_m as f32) <= 0.0
+        {
             return Err("미터 깊이 범위는 0 < min <= max 이어야 합니다.".into());
         }
         Some([min_m, max_m])

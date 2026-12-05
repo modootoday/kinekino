@@ -336,8 +336,8 @@ fn validate_projection_common(
         ProjectionDepthSourceDto::DepthPng { depth_kind, .. } => *depth_kind,
         ProjectionDepthSourceDto::ManualPlaneOnly => ProjectionDepthKindDto::Relative,
     };
-    match (kind, metric_bounds) {
-        (ProjectionDepthKindDto::Relative, Some(_)) => {
+    match (depth_source, kind, metric_bounds) {
+        (_, ProjectionDepthKindDto::Relative, Some(_)) => {
             return Err(StudioError {
                 code: "invalid_argument".into(),
                 message: "Relative depth must not specify metric_bounds_meters".into(),
@@ -346,9 +346,26 @@ fn validate_projection_common(
                 details: None,
             });
         }
-        (ProjectionDepthKindDto::Metric, Some([min_m, max_m]))
-            if !min_m.is_finite() || !max_m.is_finite() || min_m <= 0.0 || min_m > max_m =>
-        {
+        (
+            ProjectionDepthSourceDto::MockEstimateDepth { .. },
+            ProjectionDepthKindDto::Metric,
+            Some(bounds),
+        ) if bounds != [0.5, 10.0] => {
+            return Err(StudioError {
+                code: "invalid_argument".into(),
+                message:
+                    "depth_edit.metric_bounds_meters conflicts with estimated metric depth bounds"
+                        .into(),
+                remediation: None,
+                retryable: false,
+                details: None,
+            });
+        }
+        (
+            ProjectionDepthSourceDto::DepthPng { .. },
+            ProjectionDepthKindDto::Metric,
+            Some([min_m, max_m]),
+        ) if !min_m.is_finite() || !max_m.is_finite() || min_m <= 0.0 || min_m > max_m => {
             return Err(StudioError {
                 code: "invalid_argument".into(),
                 message: "Metric depth requires 0 < min_meters <= max_meters".into(),
@@ -357,7 +374,7 @@ fn validate_projection_common(
                 details: None,
             });
         }
-        (ProjectionDepthKindDto::Metric, None) => {
+        (ProjectionDepthSourceDto::DepthPng { .. }, ProjectionDepthKindDto::Metric, None) => {
             return Err(StudioError {
                 code: "invalid_argument".into(),
                 message: "Metric depth requires metric_bounds_meters".into(),
@@ -393,7 +410,8 @@ pub(super) fn preview_projection(
         height_px: 128,
         depth_kind,
         geometry_unit,
-        metric_bounds_meters: req.metric_bounds_meters,
+        metric_bounds_meters: (depth_kind == ProjectionDepthKindDto::Metric)
+            .then(|| req.metric_bounds_meters.unwrap_or([0.5, 10.0])),
         vertex_count: 256,
         triangle_count: 420,
         plane_count: req.plane_count,

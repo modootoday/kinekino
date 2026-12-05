@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 pub fn prop_types() -> String {
     let mut s = String::from(
-        " studioProjectionClass: string; noStudioProjection: boolean; noStudioProjectionInspector: boolean; studioProjectionTab: string; studioProjInspTab: string; projTabCreateSel: boolean; projTabPackageSel: boolean; projTabCreateState: string; projTabPackageState: string; studioProjCreateClass: string; studioProjPackageClass: string; noStudioProjCreate: boolean; noStudioProjPackage: boolean; studioProjCreateTab: string; studioProjPackageTab: string; projViewRgb: boolean; projViewDepth: boolean; projViewLayers: boolean; projViewProj: boolean; projHasCanvas: boolean; projRgbValue: string; projMaskValue: string; projDepthPngValue: string; projDepthModelValue: string; projSourceMock: boolean; projSourcePng: boolean; projSourceManual: boolean; projMockDisabled: boolean; projMockTab: string; projDepthPngDisabled: boolean; projDepthPngTab: string; projDepthModelDisabled: boolean; projDepthModelTab: string; projKindRelative: boolean; projKindMetric: boolean; projMetricDisabled: boolean; projMetricTab: string; projMetricMinValue: string; projMetricMaxValue: string; projUnitLabel: string; projInvertOn: boolean; projHoleHatchOn: boolean; projRangeMinValue: string; projRangeMaxValue: string; projPlaneCountValue: string; projGridStepValue: string; projDiscontinuityValue: string; projYawValue: string; projPitchValue: string; projHoleStats: string; projOutDirValue: string; projDirCollision: boolean; projSub25d: boolean; projSubPackage: boolean; projGeomPlanes: boolean; projGeomMesh: boolean; projAlphaOpaque: boolean; projAlphaMask: boolean; projAlphaBlend: boolean; projOpacityValue: string; projConfirmPressed: boolean; projExportDisabled: boolean; projExportTab: string; projMeshStats: string; projReviewText: string; projRoundtripText: string; projNoticeClass: string; projNotice: string; projCapPack: string; projCapMock: string;",
+        " studioProjectionClass: string; noStudioProjection: boolean; noStudioProjectionInspector: boolean; studioProjectionTab: string; studioProjInspTab: string; projTabCreateSel: boolean; projTabPackageSel: boolean; projTabCreateState: string; projTabPackageState: string; studioProjCreateClass: string; studioProjPackageClass: string; noStudioProjCreate: boolean; noStudioProjPackage: boolean; studioProjCreateTab: string; studioProjPackageTab: string; projViewRgb: boolean; projViewDepth: boolean; projViewLayers: boolean; projViewProj: boolean; projHasCanvas: boolean; projRgbValue: string; projMaskValue: string; projDepthPngValue: string; projDepthModelValue: string; projSourceMock: boolean; projSourcePng: boolean; projSourceManual: boolean; projMockDisabled: boolean; projMockTab: string; projDepthPngDisabled: boolean; projDepthPngTab: string; projDepthModelDisabled: boolean; projDepthModelTab: string; projKindRelative: boolean; projKindMetric: boolean; projKindMetricDisabled: boolean; projKindMetricTab: string; projMetricDisabled: boolean; projMetricTab: string; projMetricMinValue: string; projMetricMaxValue: string; projUnitLabel: string; projInvertOn: boolean; projHoleHatchOn: boolean; projRangeMinValue: string; projRangeMaxValue: string; projPlaneCountValue: string; projGridStepValue: string; projDiscontinuityValue: string; projYawValue: string; projPitchValue: string; projHoleStats: string; projOutDirValue: string; projDirCollision: boolean; projSub25d: boolean; projSubPackage: boolean; projGeomPlanes: boolean; projGeomMesh: boolean; projAlphaOpaque: boolean; projAlphaMask: boolean; projAlphaBlend: boolean; projOpacityValue: string; projConfirmPressed: boolean; projExportDisabled: boolean; projExportTab: string; projMeshStats: string; projReviewText: string; projRoundtripText: string; projNoticeClass: string; projNotice: string; projCapPack: string; projCapMock: string;",
     );
     for i in 0..STUDIO_PROJ_FILE_ROWS {
         s.push_str(&format!(
@@ -82,17 +82,17 @@ pub fn insert_props(
     out.insert(
         "studioProjCreateClass".into(),
         t(if is_create {
-            "kk-studio-subpanel"
+            "kk-studio-subpanel kk-studio-panel"
         } else {
-            "kk-studio-subpanel kk-studio-off"
+            "kk-studio-subpanel kk-studio-panel kk-studio-off"
         }),
     );
     out.insert(
         "studioProjPackageClass".into(),
         t(if is_pkg {
-            "kk-studio-subpanel"
+            "kk-studio-subpanel kk-studio-panel"
         } else {
-            "kk-studio-subpanel kk-studio-off"
+            "kk-studio-subpanel kk-studio-panel kk-studio-off"
         }),
     );
     out.insert("noStudioProjCreate".into(), Prop::Bool(!is_create));
@@ -149,20 +149,28 @@ pub fn insert_props(
     out.insert("projDepthModelDisabled".into(), Prop::Bool(!model_ok));
     out.insert("projDepthModelTab".into(), tab(model_ok));
 
-    let is_metric = p.depth_kind == ProjectionDepthKindDto::Metric;
-    let metric_ok = is_create && is_metric;
+    let is_metric = p.depth_kind == ProjectionDepthKindDto::Metric
+        && p.depth_source_kind != ProjectionDepthSourceKind::ManualPlaneOnly;
+    let metric_kind_ok =
+        is_create && p.depth_source_kind != ProjectionDepthSourceKind::ManualPlaneOnly;
+    let metric_ok =
+        is_create && is_metric && p.depth_source_kind == ProjectionDepthSourceKind::DepthPng;
     out.insert("projKindRelative".into(), Prop::Bool(!is_metric));
     out.insert("projKindMetric".into(), Prop::Bool(is_metric));
+    out.insert("projKindMetricDisabled".into(), Prop::Bool(!metric_kind_ok));
+    out.insert("projKindMetricTab".into(), tab(metric_kind_ok));
     out.insert("projMetricDisabled".into(), Prop::Bool(!metric_ok));
     out.insert("projMetricTab".into(), tab(metric_ok));
     out.insert("projMetricMinValue".into(), t(&p.metric_min_input));
     out.insert("projMetricMaxValue".into(), t(&p.metric_max_input));
     out.insert(
         "projUnitLabel".into(),
-        t(if is_metric {
-            "meters (0 < min <= max)"
-        } else {
+        t(if !is_metric {
             "normalized_scene_units (단위 없음)"
+        } else if p.depth_source_kind == ProjectionDepthSourceKind::MockEstimateDepth {
+            "meters (추정 범위 0.5..10.0m 고정)"
+        } else {
+            "meters (0 < min <= max)"
         }),
     );
 

@@ -25,11 +25,28 @@ enum DragTarget {
 #[derive(Debug, Default)]
 pub(super) struct CanvasDrag {
     target: DragTarget,
+    moved: bool,
     last_css: (f64, f64),
     pointer_css: (f64, f64),
 }
 
+impl CanvasDrag {
+    fn take_subject_stroke_end(&mut self) -> (bool, bool) {
+        let was = std::mem::take(&mut self.target);
+        let moved = std::mem::take(&mut self.moved);
+        (was == DragTarget::Subject && moved, was != DragTarget::None)
+    }
+}
+
 type CanvasRect = (f32, f32, f32, f32);
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SubjectCanvasMapping {
+    pub src: (u32, u32),
+    pub preview: (u32, u32),
+    pub zoom_pct: u32,
+    pub pan: (i32, i32),
+}
 
 fn abs_box(doc: &InteractiveDocument, mut node_id: NodeId) -> Option<CanvasRect> {
     let base = &*doc.renderer.document;
@@ -73,14 +90,15 @@ fn hit_canvas(doc: &InteractiveDocument, x: f64, y: f64) -> Option<(&'static str
     None
 }
 
-/// Maps document CSS coordinates `(cx, cy)` inside an `object-fit: contain` box to source pixels.
-pub(crate) fn map_contain_pixel(
+/// Maps document CSS coordinates `(cx, cy)` inside an `object-fit: contain` box to source pixels,
+/// inverting `preview_texture::apply_zoom_pan` (`zoom_pct`, `pan_x`, `pan_y`) on the preview buffer.
+pub(crate) fn map_contain_pixel_transformed(
     cx: f64,
     cy: f64,
-    box_rect: (f32, f32, f32, f32),
-    src_w: u32,
-    src_h: u32,
+    box_rect: CanvasRect,
+    map: SubjectCanvasMapping,
 ) -> Option<(i32, i32)> {
+    let (src_w, src_h) = map.src;
     let (bx, by, bw, bh) = (
         f64::from(box_rect.0),
         f64::from(box_rect.1),
@@ -90,15 +108,31 @@ pub(crate) fn map_contain_pixel(
     if bw <= 0.0 || bh <= 0.0 || src_w == 0 || src_h == 0 {
         return None;
     }
+    let pw = f64::from(map.preview.0.max(1));
+    let ph = f64::from(map.preview.1.max(1));
     let sw = f64::from(src_w);
     let sh = f64::from(src_h);
-    let s = (bw / sw).min(bh / sh);
-    let rw = sw * s;
-    let rh = sh * s;
+    let s = (bw / pw).min(bh / ph);
+    let rw = pw * s;
+    let rh = ph * s;
     let ox = bx + (bw - rw) * 0.5;
     let oy = by + (bh - rh) * 0.5;
-    let nx = ((cx - ox) / rw).clamp(0.0, 1.0);
-    let ny = ((cy - oy) / rh).clamp(0.0, 1.0);
+    let dx = ((cx - ox) / rw).clamp(0.0, 1.0) * pw;
+    let dy = ((cy - oy) / rh).clamp(0.0, 1.0) * ph;
+    let (pan_x, pan_y) = map.pan;
+    let (sx, sy) = if map.zoom_pct == 100 && pan_x == 0 && pan_y == 0 {
+        (dx, dy)
+    } else {
+        let scale = f64::from(map.zoom_pct.clamp(25, 400)) / 100.0;
+        let pcx = pw / 2.0;
+        let pcy = ph / 2.0;
+        (
+            (((dx - pcx - f64::from(pan_x)) / scale) + pcx).clamp(0.0, pw),
+            (((dy - pcy - f64::from(pan_y)) / scale) + pcy).clamp(0.0, ph),
+        )
+    };
+    let nx = (sx / pw).clamp(0.0, 1.0);
+    let ny = (sy / ph).clamp(0.0, 1.0);
     Some((
         ((nx * sw).floor() as i32).clamp(0, (src_w - 1) as i32),
         ((ny * sh).floor() as i32).clamp(0, (src_h - 1) as i32),
@@ -132,14 +166,14 @@ impl<E: Engine> App<E> {
 
     fn handle_canvas_button(&mut self, state: ElementState, x: f64, y: f64) -> bool {
         if state == ElementState::Released {
-            let was = std::mem::take(&mut self.canvas_drag.target);
-            if was == DragTarget::Subject {
+            let (dispatch_end, had_target) = self.canvas_drag.take_subject_stroke_end();
+            if dispatch_end {
                 self.shared.borrow_mut().run(Command::StudioSubject(
                     StudioSubjectCommand::CanvasStrokeEnd,
                 ));
                 return true;
             }
-            return was != DragTarget::None;
+            return had_target;
         }
         let mut shared = self.shared.borrow_mut();
         let hit = shared.handle.try_with(|doc| {
@@ -149,17 +183,31 @@ impl<E: Engine> App<E> {
         let Ok((cx, cy, Some((cid, rect)))) = hit else {
             return false;
         };
+        self.canvas_drag.moved = false;
         self.canvas_drag.last_css = (cx, cy);
         self.canvas_drag.pointer_css = (x, y);
         match cid {
             STUDIO_SUBJECT_CANVAS_ID => {
                 self.canvas_drag.target = DragTarget::Subject;
-                let (w, h, tool) = {
+                let (map, tool) = {
                     let sb = &shared.controller.view.studio.subject;
-                    (sb.source_width.max(128), sb.source_height.max(128), sb.tool)
+                    let w = sb.source_width.max(128);
+                    let h = sb.source_height.max(128);
+                    let preview = sb
+                        .active_preview_image()
+                        .map_or((w, h), |img| (img.width.max(1), img.height.max(1)));
+                    (
+                        SubjectCanvasMapping {
+                            src: (w, h),
+                            preview,
+                            zoom_pct: sb.zoom_pct,
+                            pan: (sb.pan_x, sb.pan_y),
+                        },
+                        sb.tool,
+                    )
                 };
                 if tool != SubjectUiTool::Pan
-                    && let Some((px, py)) = map_contain_pixel(cx, cy, rect, w, h)
+                    && let Some((px, py)) = map_contain_pixel_transformed(cx, cy, rect, map)
                 {
                     shared.run(Command::StudioSubject(StudioSubjectCommand::CanvasClick {
                         x: px,
@@ -197,9 +245,22 @@ impl<E: Engine> App<E> {
         self.canvas_drag.last_css = (cx, cy);
         match self.canvas_drag.target {
             DragTarget::Subject => {
-                let (w, h, tool) = {
+                let (map, tool) = {
                     let sb = &shared.controller.view.studio.subject;
-                    (sb.source_width.max(128), sb.source_height.max(128), sb.tool)
+                    let w = sb.source_width.max(128);
+                    let h = sb.source_height.max(128);
+                    let preview = sb
+                        .active_preview_image()
+                        .map_or((w, h), |img| (img.width.max(1), img.height.max(1)));
+                    (
+                        SubjectCanvasMapping {
+                            src: (w, h),
+                            preview,
+                            zoom_pct: sb.zoom_pct,
+                            pan: (sb.pan_x, sb.pan_y),
+                        },
+                        sb.tool,
+                    )
                 };
                 if tool == SubjectUiTool::Pan {
                     if dx != 0 || dy != 0 {
@@ -210,8 +271,9 @@ impl<E: Engine> App<E> {
                     }
                 } else if matches!(tool, SubjectUiTool::BrushAdd | SubjectUiTool::Eraser)
                     && let Ok(Some((_, rect))) = shared.handle.try_with(|doc| hit_canvas(doc, x, y))
-                    && let Some((px, py)) = map_contain_pixel(cx, cy, rect, w, h)
+                    && let Some((px, py)) = map_contain_pixel_transformed(cx, cy, rect, map)
                 {
+                    self.canvas_drag.moved = true;
                     shared.run(Command::StudioSubject(
                         StudioSubjectCommand::CanvasStrokeMove { x: px, y: py },
                     ));
@@ -281,7 +343,27 @@ impl<E: Engine> App<E> {
 
 #[cfg(test)]
 mod tests {
-    use super::map_contain_pixel;
+    use super::{CanvasDrag, DragTarget, SubjectCanvasMapping, map_contain_pixel_transformed};
+
+    fn map_contain_pixel(
+        cx: f64,
+        cy: f64,
+        box_rect: (f32, f32, f32, f32),
+        src_w: u32,
+        src_h: u32,
+    ) -> Option<(i32, i32)> {
+        map_contain_pixel_transformed(
+            cx,
+            cy,
+            box_rect,
+            SubjectCanvasMapping {
+                src: (src_w, src_h),
+                preview: (src_w, src_h),
+                zoom_pct: 100,
+                pan: (0, 0),
+            },
+        )
+    }
 
     #[test]
     fn map_contain_pixel_accounts_for_letterboxing_and_clamps_bounds() {
@@ -298,5 +380,39 @@ mod tests {
             map_contain_pixel(160.0, 110.0, (0.0, 0.0, 200.0, 100.0), 100, 100),
             Some((99, 99))
         );
+    }
+
+    #[test]
+    fn map_contain_pixel_transformed_inverts_zoom_and_pan() {
+        let map = SubjectCanvasMapping {
+            src: (100, 100),
+            preview: (100, 100),
+            zoom_pct: 200,
+            pan: (10, -10),
+        };
+        // Source (50, 50) -> displayed at ((50 - 50)*2 + 50 + 10, (50 - 50)*2 + 50 - 10) = (60, 40).
+        assert_eq!(
+            map_contain_pixel_transformed(60.0, 40.0, (0.0, 0.0, 100.0, 100.0), map),
+            Some((50, 50))
+        );
+        // Source (60, 40) -> displayed at ((60 - 50)*2 + 50 + 10, (40 - 50)*2 + 50 - 10) = (80, 20).
+        assert_eq!(
+            map_contain_pixel_transformed(80.0, 20.0, (0.0, 0.0, 100.0, 100.0), map),
+            Some((60, 40))
+        );
+    }
+
+    #[test]
+    fn subject_release_only_dispatches_stroke_end_after_drag_move() {
+        let mut drag = CanvasDrag {
+            target: DragTarget::Subject,
+            moved: false,
+            ..Default::default()
+        };
+        assert_eq!(drag.take_subject_stroke_end(), (false, true));
+        drag.target = DragTarget::Subject;
+        drag.moved = true;
+        assert_eq!(drag.take_subject_stroke_end(), (true, true));
+        assert_eq!(drag.take_subject_stroke_end(), (false, false));
     }
 }

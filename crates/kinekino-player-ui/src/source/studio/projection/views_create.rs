@@ -51,7 +51,7 @@ pub fn create_panel() -> String {
       <h2>단위 · 평면 · 제한 각도 ([-30..30] / [-20..20])</h2>
       <div className="aw-filter-group" role="group" aria-label="깊이 단위">
         <button id="studioProjKindRelative" className="aw-filter" aria-pressed={props.projKindRelative} disabled={props.noStudioProjCreate} tabIndex={props.studioProjCreateTab} onClick={() => setstudioProjKindRelativeCount(p => p + 1)}>상대 깊이 (Relative)</button>
-        <button id="studioProjKindMetric" className="aw-filter" aria-pressed={props.projKindMetric} disabled={props.noStudioProjCreate} tabIndex={props.studioProjCreateTab} onClick={() => setstudioProjKindMetricCount(p => p + 1)}>미터 깊이 (Metric)</button>
+        <button id="studioProjKindMetric" className="aw-filter" aria-pressed={props.projKindMetric} disabled={props.projKindMetricDisabled} tabIndex={props.projKindMetricTab} onClick={() => setstudioProjKindMetricCount(p => p + 1)}>미터 깊이 (Metric)</button>
         <button id="studioProjInvertDepth" className="aw-filter" aria-pressed={props.projInvertOn} disabled={props.noStudioProjCreate} tabIndex={props.studioProjCreateTab} onClick={() => setstudioProjInvertDepthCount(p => p + 1)}>깊이 반전</button>
       </div>
       <div className="kk-depth-ramp" aria-hidden="true"></div>

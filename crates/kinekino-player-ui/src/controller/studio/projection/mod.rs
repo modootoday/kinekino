@@ -4,6 +4,7 @@ mod ops;
 use super::worker::StudioReply;
 use crate::controller::{Controller, Effect, Engine, StudioFilePick};
 use crate::session::StudioProjectionCommand;
+use crate::source::studio::ProjectionDepthSourceKind;
 use kinekino_core::studio::{ProjectionDepthKindDto, ProjectionSubModeDto};
 use std::path::Path;
 
@@ -56,17 +57,54 @@ pub(super) fn apply<E: Engine>(
             ctl.view.studio.projection.depth_model = m.clone();
         }
         StudioProjectionCommand::SelectDepthSource(kind) => {
-            ctl.view.studio.projection.depth_source_kind = *kind;
+            let p = &mut ctl.view.studio.projection;
+            p.depth_source_kind = *kind;
+            match (*kind, p.depth_kind) {
+                (ProjectionDepthSourceKind::ManualPlaneOnly, ProjectionDepthKindDto::Metric) => {
+                    p.depth_kind = ProjectionDepthKindDto::Relative;
+                    p.metric_min_input.clear();
+                    p.metric_max_input.clear();
+                    p.notice =
+                        "수동 평면(ManualPlaneOnly)은 상대 깊이(Relative)만 지원해 단위를 전환했습니다."
+                            .into();
+                    p.notice_kind = "info";
+                }
+                (ProjectionDepthSourceKind::MockEstimateDepth, ProjectionDepthKindDto::Metric) => {
+                    p.metric_min_input = "0.5".into();
+                    p.metric_max_input = "10.0".into();
+                    p.notice =
+                        "Mock 깊이 추정은 모델 추정 미터 범위(0.5..10.0m)를 사용합니다.".into();
+                    p.notice_kind = "info";
+                }
+                _ => {}
+            }
         }
         StudioProjectionCommand::SetDepthKind(kind) => {
             let p = &mut ctl.view.studio.projection;
-            p.depth_kind = *kind;
-            if *kind == ProjectionDepthKindDto::Relative {
+            if *kind == ProjectionDepthKindDto::Metric
+                && p.depth_source_kind == ProjectionDepthSourceKind::ManualPlaneOnly
+            {
+                p.depth_kind = ProjectionDepthKindDto::Relative;
                 p.metric_min_input.clear();
                 p.metric_max_input.clear();
-            } else if p.metric_min_input.is_empty() && p.metric_max_input.is_empty() {
-                p.metric_min_input = "0.5".into();
-                p.metric_max_input = "10.0".into();
+                p.notice =
+                    "수동 평면(ManualPlaneOnly)은 미터 깊이(Metric)를 지원하지 않습니다.".into();
+                p.notice_kind = "warning";
+            } else {
+                p.depth_kind = *kind;
+                if *kind == ProjectionDepthKindDto::Relative {
+                    p.metric_min_input.clear();
+                    p.metric_max_input.clear();
+                } else if p.depth_source_kind == ProjectionDepthSourceKind::MockEstimateDepth {
+                    p.metric_min_input = "0.5".into();
+                    p.metric_max_input = "10.0".into();
+                    p.notice =
+                        "Mock 깊이 추정은 모델 추정 미터 범위(0.5..10.0m)를 사용합니다.".into();
+                    p.notice_kind = "info";
+                } else if p.metric_min_input.is_empty() && p.metric_max_input.is_empty() {
+                    p.metric_min_input = "0.5".into();
+                    p.metric_max_input = "10.0".into();
+                }
             }
         }
         StudioProjectionCommand::MetricMinChanged(s) => {

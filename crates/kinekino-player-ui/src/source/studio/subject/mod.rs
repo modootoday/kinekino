@@ -23,12 +23,11 @@ pub enum SubjectUiTool {
 impl SubjectUiTool {
     pub fn as_stroke_tool(self) -> Option<SubjectStrokeTool> {
         match self {
-            Self::Pointer => Some(SubjectStrokeTool::Pointer),
+            Self::Pointer | Self::Pan | Self::Zoom => None,
             Self::IncludePoint => Some(SubjectStrokeTool::IncludePoint),
             Self::ExcludePoint => Some(SubjectStrokeTool::ExcludePoint),
             Self::BrushAdd => Some(SubjectStrokeTool::BrushAdd),
             Self::Eraser => Some(SubjectStrokeTool::Eraser),
-            Self::Pan | Self::Zoom => None,
         }
     }
 }

@@ -307,12 +307,8 @@ fn compute_bounds(alpha: &[u8], w: u32, h: u32) -> Option<(i32, i32, u32, u32)> 
             }
         }
     }
-    (min_x < max_x && min_y < max_y).then_some((
-        min_x as i32,
-        min_y as i32,
-        max_x - min_x,
-        max_y - min_y,
-    ))
+    (min_x < max_x && min_y < max_y)
+        .then(|| (min_x as i32, min_y as i32, max_x - min_x, max_y - min_y))
 }
 
 fn validate_png_input(path: &str, label: &str) -> Result<(), ApiError> {
@@ -379,4 +375,81 @@ fn decode_rgba8(bytes: &[u8], w: u32, h: u32) -> Result<Vec<u8>, ApiError> {
         ));
     }
     Ok(rgba.into_raw())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn write_test_png(path: &Path, w: u32, h: u32) {
+        let mut bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut bytes, w, h);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut writer = enc.write_header().unwrap();
+            writer
+                .write_image_data(&vec![128u8; (w as usize) * (h as usize) * 4])
+                .unwrap();
+            writer.finish().unwrap();
+        }
+        let mut f = std::fs::File::create(path).unwrap();
+        f.write_all(&bytes).unwrap();
+    }
+
+    #[test]
+    fn refine_empty_mask_and_full_erase_do_not_panic_and_zero_coverage() {
+        let dir = std::env::temp_dir().join(format!(
+            "kk-refine-empty-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.png");
+        write_test_png(&src, 16, 16);
+
+        let empty = refine_mask(&RefineMaskInput {
+            source_path: src.to_string_lossy().into_owned(),
+            expected_source_sha256: None,
+            base_mask_path: None,
+            output_mask_path: None,
+            strokes: Vec::new(),
+            show_outline: true,
+        })
+        .unwrap();
+        assert_eq!(empty.coverage, 0.0);
+        assert!(empty.bounds_px.is_none());
+        assert!(empty.polygon_px.is_none());
+
+        let erased = refine_mask(&RefineMaskInput {
+            source_path: src.to_string_lossy().into_owned(),
+            expected_source_sha256: None,
+            base_mask_path: None,
+            output_mask_path: None,
+            strokes: vec![
+                MaskStroke {
+                    tool: MaskStrokeTool::IncludePoint,
+                    points: vec![PixelPoint { x: 8, y: 8 }],
+                    radius_px: 4,
+                },
+                MaskStroke {
+                    tool: MaskStrokeTool::ExcludePoint,
+                    points: vec![PixelPoint { x: 8, y: 8 }],
+                    radius_px: 12,
+                },
+            ],
+            show_outline: true,
+        })
+        .unwrap();
+        assert_eq!(erased.coverage, 0.0);
+        assert!(erased.bounds_px.is_none());
+        assert!(erased.polygon_px.is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

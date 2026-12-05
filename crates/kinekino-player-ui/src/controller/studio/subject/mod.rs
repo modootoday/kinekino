@@ -82,7 +82,11 @@ pub(super) fn apply<E: Engine>(
         StudioSubjectCommand::AddPointAtInputs => ops::add_point_from_inputs(ctl),
         StudioSubjectCommand::CanvasClick { x, y } => ops::canvas_click(ctl, *x, *y),
         StudioSubjectCommand::CanvasStrokeMove { x, y } => {
-            if let Some(last) = ctl.view.studio.subject.strokes.last_mut() {
+            if matches!(
+                ctl.view.studio.subject.tool,
+                SubjectUiTool::BrushAdd | SubjectUiTool::Eraser
+            ) && let Some(last) = ctl.view.studio.subject.strokes.last_mut()
+            {
                 last.points.push(PixelPointDto { x: *x, y: *y });
             }
         }
@@ -145,9 +149,16 @@ pub(super) fn apply<E: Engine>(
 pub(super) fn push_stroke<E: Engine>(ctl: &mut Controller<E>, x: i32, y: i32) -> bool {
     let sb = &mut ctl.view.studio.subject;
     let Some(tool) = sb.tool.as_stroke_tool() else {
-        if sb.tool == SubjectUiTool::Zoom {
-            sb.zoom_pct = (sb.zoom_pct + 25).min(400);
-            sb.preview_revision += 1;
+        match sb.tool {
+            SubjectUiTool::Pointer => {
+                sb.point_x_input = x.to_string();
+                sb.point_y_input = y.to_string();
+            }
+            SubjectUiTool::Zoom => {
+                sb.zoom_pct = (sb.zoom_pct + 25).min(400);
+                sb.preview_revision += 1;
+            }
+            _ => {}
         }
         return false;
     };
