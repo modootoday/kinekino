@@ -41,7 +41,6 @@ pub struct LocalSegmentBackend {
     config: LocalVisionConfig,
     model_name: String,
     runner: Box<dyn PackRunner>,
-    calls: u64,
 }
 
 impl LocalSegmentBackend {
@@ -55,7 +54,6 @@ impl LocalSegmentBackend {
             config,
             model_name,
             runner,
-            calls: 0,
         }
     }
 
@@ -105,7 +103,6 @@ impl LocalTaskAdapter for LocalSegmentBackend {
         let (out_png, _) = run_vision_pack(
             &self.config,
             &*self.runner,
-            &mut self.calls,
             VisionRun {
                 label: "local-segment",
                 prefix: "segment",
@@ -114,6 +111,8 @@ impl LocalTaskAdapter for LocalSegmentBackend {
             },
             cancel,
         )?;
+        validate_png_container(&out_png)
+            .map_err(|m| InferenceError::Protocol(format!("segment output PNG: {m}")))?;
         Ok(Output::SegmentSubject { mask_png: out_png })
     }
 }
@@ -147,7 +146,6 @@ pub struct LocalDepthBackend {
     config: LocalVisionConfig,
     model_name: String,
     runner: Box<dyn PackRunner>,
-    calls: u64,
 }
 
 impl LocalDepthBackend {
@@ -161,7 +159,6 @@ impl LocalDepthBackend {
             config,
             model_name,
             runner,
-            calls: 0,
         }
     }
 
@@ -218,7 +215,6 @@ impl LocalTaskAdapter for LocalDepthBackend {
         let (depth_png, unit_from_meta) = run_vision_pack(
             &self.config,
             &*self.runner,
-            &mut self.calls,
             VisionRun {
                 label: "local-depth",
                 prefix: "depth",
@@ -297,7 +293,6 @@ struct VisionRun<'a> {
 fn run_vision_pack(
     config: &LocalVisionConfig,
     runner: &dyn PackRunner,
-    calls: &mut u64,
     run: VisionRun<'_>,
     cancel: &dyn Fn() -> bool,
 ) -> Result<(Vec<u8>, Option<DepthUnit>), InferenceError> {
@@ -307,8 +302,7 @@ fn run_vision_pack(
         return Err(InferenceError::Cancelled);
     }
     require_files(run.label, &config.program, &config.model)?;
-    *calls += 1;
-    let scratch = ScratchDir::create(&config.work_dir, run.prefix, *calls)?;
+    let scratch = ScratchDir::create(&config.work_dir, run.prefix)?;
     run_vision_in_dir(
         scratch.path(),
         config,
@@ -367,56 +361,27 @@ fn run_vision_in_dir(
     Ok((bytes, meta))
 }
 
-pub fn probe_local_pack(config: &LocalPackConfig) -> Availability {
-    let mut any = false;
-    let mut missing = Vec::new();
-    if let Some(w) = &config.whisper {
-        any = true;
-        if let Availability::Missing(r) = WhisperCliBackend::availability(w) {
-            missing.push(r);
-        }
-    }
-    if let Some(s) = &config.segment {
-        any = true;
-        if let Availability::Missing(r) = LocalSegmentBackend::availability(s) {
-            missing.push(r);
-        }
-    }
-    if let Some(d) = &config.depth {
-        any = true;
-        if let Availability::Missing(r) = LocalDepthBackend::availability(d) {
-            missing.push(r);
-        }
-    }
-    if !any {
-        Availability::Missing("no local packs configured".into())
-    } else if missing.is_empty() {
-        Availability::Available
-    } else {
-        Availability::Missing(missing.join("; "))
+fn available_local_packs(config: &LocalPackConfig) -> LocalPackConfig {
+    LocalPackConfig {
+        whisper: config
+            .whisper
+            .as_ref()
+            .filter(|w| WhisperCliBackend::availability(w) == Availability::Available)
+            .cloned(),
+        segment: config
+            .segment
+            .as_ref()
+            .filter(|s| LocalSegmentBackend::availability(s) == Availability::Available)
+            .cloned(),
+        depth: config
+            .depth
+            .as_ref()
+            .filter(|d| LocalDepthBackend::availability(d) == Availability::Available)
+            .cloned(),
     }
 }
 
-pub fn build_local_pack(config: &LocalPackConfig) -> Result<LocalPackBackend, InferenceError> {
-    let mut adapters: Vec<Box<dyn LocalTaskAdapter>> = Vec::new();
-    if let Some(w) = &config.whisper {
-        adapters.push(Box::new(WhisperCliBackend::new(w.clone())));
-    }
-    if let Some(s) = &config.segment {
-        adapters.push(Box::new(LocalSegmentBackend::new(s.clone())));
-    }
-    if let Some(d) = &config.depth {
-        adapters.push(Box::new(LocalDepthBackend::new(d.clone())));
-    }
-    if adapters.is_empty() {
-        return Err(InferenceError::InvalidInput(
-            "no local packs configured".into(),
-        ));
-    }
-    LocalPackBackend::new(adapters)
-}
-
-pub fn register_local_packs(reg: &mut InferenceRegistry, config: LocalPackConfig) {
+fn configured_tasks(config: &LocalPackConfig) -> Vec<Task> {
     let mut tasks = Vec::new();
     if config.whisper.is_some() {
         tasks.push(Task::Transcribe);
@@ -427,13 +392,77 @@ pub fn register_local_packs(reg: &mut InferenceRegistry, config: LocalPackConfig
     if config.depth.is_some() {
         tasks.push(Task::EstimateDepth);
     }
-    let caps = InferenceCaps::of(&tasks);
-    let probe_cfg = config.clone();
+    tasks
+}
+
+pub fn probe_local_pack(config: &LocalPackConfig) -> Availability {
+    let mut any = false;
+    let mut any_available = false;
+    let mut missing = Vec::new();
+    let mut check = |avail: Availability| {
+        any = true;
+        match avail {
+            Availability::Available => any_available = true,
+            Availability::Missing(r) => missing.push(r),
+        }
+    };
+    if let Some(w) = &config.whisper {
+        check(WhisperCliBackend::availability(w));
+    }
+    if let Some(s) = &config.segment {
+        check(LocalSegmentBackend::availability(s));
+    }
+    if let Some(d) = &config.depth {
+        check(LocalDepthBackend::availability(d));
+    }
+    if !any {
+        Availability::Missing("no local packs configured".into())
+    } else if any_available {
+        Availability::Available
+    } else {
+        Availability::Missing(missing.join("; "))
+    }
+}
+
+pub fn build_local_pack(config: &LocalPackConfig) -> Result<LocalPackBackend, InferenceError> {
+    if configured_tasks(config).is_empty() {
+        return Err(InferenceError::InvalidInput(
+            "no local packs configured".into(),
+        ));
+    }
+    let avail = available_local_packs(config);
+    let active = if configured_tasks(&avail).is_empty() {
+        config
+    } else {
+        &avail
+    };
+    let mut adapters: Vec<Box<dyn LocalTaskAdapter>> = Vec::new();
+    if let Some(w) = &active.whisper {
+        adapters.push(Box::new(WhisperCliBackend::new(w.clone())));
+    }
+    if let Some(s) = &active.segment {
+        adapters.push(Box::new(LocalSegmentBackend::new(s.clone())));
+    }
+    if let Some(d) = &active.depth {
+        adapters.push(Box::new(LocalDepthBackend::new(d.clone())));
+    }
+    LocalPackBackend::new(adapters)
+}
+
+pub fn register_local_packs(reg: &mut InferenceRegistry, config: LocalPackConfig) {
+    let avail = available_local_packs(&config);
+    let active = if configured_tasks(&avail).is_empty() {
+        config
+    } else {
+        avail
+    };
+    let caps = InferenceCaps::of(&configured_tasks(&active));
+    let probe_cfg = active.clone();
     register_local_pack(
         reg,
         caps,
         Role::Fallback,
         move || probe_local_pack(&probe_cfg),
-        move |_settings| build_local_pack(&config),
+        move |_settings| build_local_pack(&active),
     );
 }

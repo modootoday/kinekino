@@ -1,5 +1,6 @@
 use crate::pack_process::{
     ProcessPackRunner, ScratchDir, model_file_name, probe_files, require_files,
+    validate_wav_container,
 };
 use crate::port::{PackExecSpec, PackRunner};
 use kinekino_core::port::Adapter;
@@ -75,7 +76,7 @@ impl WhisperCliBackend {
     ) -> Result<Output, InferenceError> {
         require_files("whisper-cli", &self.config.program, &self.config.model)?;
         self.calls += 1;
-        let scratch = ScratchDir::create(&self.config.work_dir, "whisper", self.calls)?;
+        let scratch = ScratchDir::create(&self.config.work_dir, "whisper")?;
         self.invoke_in(scratch.path(), audio, cancel)
     }
 
@@ -192,15 +193,8 @@ impl LocalTaskAdapter for WhisperCliBackend {
         let InferenceRequest::Transcribe { audio, .. } = request else {
             return Err(InferenceError::Unsupported(request.task().name().into()));
         };
-        if audio.len() < 44
-            || &audio[..4] != b"RIFF"
-            || &audio[8..12] != b"WAVE"
-            || &audio[12..16] != b"fmt "
-        {
-            return Err(InferenceError::InvalidInput(
-                "expected a WAV segment".into(),
-            ));
-        }
+        validate_wav_container(audio)
+            .map_err(|m| InferenceError::InvalidInput(format!("expected a WAV segment: {m}")))?;
         if cancel() {
             return Err(InferenceError::Cancelled);
         }
