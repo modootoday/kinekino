@@ -267,18 +267,78 @@ fn apply_stroke(alpha: &mut [u8], w: u32, h: u32, stroke: &MaskStroke) {
 }
 
 fn stamp_segment(alpha: &mut [u8], w: u32, h: u32, a: PixelPoint, b: PixelPoint, r: i32, val: u8) {
-    let dx = (b.x - a.x).abs();
-    let dy = (b.y - a.y).abs();
-    let steps = dx.max(dy).max(1);
-    for step in 0..=steps {
-        let x = a.x + (b.x - a.x) * step / steps;
-        let y = a.y + (b.y - a.y) * step / steps;
-        stamp_disc(alpha, w, h, x, y, r, val);
+    if w == 0 || h == 0 {
+        return;
+    }
+    let (ax, ay) = (i64::from(a.x), i64::from(a.y));
+    let (bx, by) = (i64::from(b.x), i64::from(b.y));
+    let dx = bx - ax;
+    let dy = by - ay;
+    let steps = dx.abs().max(dy.abs()).max(1);
+    let r64 = i64::from(r);
+    let (x_lo, x_hi) = axis_step_bounds(ax, dx, steps, -r64, i64::from(w) - 1 + r64);
+    let (y_lo, y_hi) = axis_step_bounds(ay, dy, steps, -r64, i64::from(h) - 1 + r64);
+    let step_lo = x_lo.max(y_lo).max(0);
+    let step_hi = x_hi.min(y_hi).min(i128::from(steps));
+    if step_lo > step_hi {
+        return;
+    }
+    let steps_128 = i128::from(steps);
+    for step in step_lo..=step_hi {
+        let x = (i128::from(ax) + (i128::from(dx) * step) / steps_128) as i64;
+        let y = (i128::from(ay) + (i128::from(dy) * step) / steps_128) as i64;
+        stamp_disc_i64(alpha, w, h, x, y, r64, val);
+    }
+}
+
+fn axis_step_bounds(a: i64, d: i64, steps: i64, min_b: i64, max_b: i64) -> (i128, i128) {
+    let steps_128 = i128::from(steps);
+    if d == 0 {
+        return if a < min_b || a > max_b {
+            (1, 0)
+        } else {
+            (0, steps_128)
+        };
+    }
+    let (min_m, max_m) = (i128::from(min_b) - 1, i128::from(max_b) + 1);
+    let (a128, d128) = (i128::from(a), i128::from(d));
+    if d128 > 0 {
+        let lo = if min_m > a128 {
+            ((min_m - a128) * steps_128) / d128
+        } else {
+            0
+        };
+        let hi = if max_m < a128 {
+            -1
+        } else {
+            ((max_m - a128) * steps_128) / d128 + 1
+        };
+        (lo, hi)
+    } else {
+        let ad = -d128;
+        let lo = if a128 > max_m {
+            ((a128 - max_m) * steps_128) / ad
+        } else {
+            0
+        };
+        let hi = if a128 < min_m {
+            -1
+        } else {
+            ((a128 - min_m) * steps_128) / ad + 1
+        };
+        (lo, hi)
     }
 }
 
 fn stamp_disc(alpha: &mut [u8], w: u32, h: u32, cx: i32, cy: i32, r: i32, val: u8) {
-    let (wi, hi) = (w as i32, h as i32);
+    stamp_disc_i64(alpha, w, h, i64::from(cx), i64::from(cy), i64::from(r), val);
+}
+
+fn stamp_disc_i64(alpha: &mut [u8], w: u32, h: u32, cx: i64, cy: i64, r: i64, val: u8) {
+    if w == 0 || h == 0 {
+        return;
+    }
+    let (wi, hi) = (i64::from(w), i64::from(h));
     let min_x = (cx - r).max(0);
     let max_x = (cx + r).min(wi - 1);
     let min_y = (cy - r).max(0);
@@ -449,6 +509,85 @@ mod tests {
         assert_eq!(erased.coverage, 0.0);
         assert!(erased.bounds_px.is_none());
         assert!(erased.polygon_px.is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refine_extreme_i32_coordinates_do_not_panic() {
+        let dir = std::env::temp_dir().join(format!(
+            "kk-refine-extreme-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.png");
+        write_test_png(&src, 16, 16);
+
+        let offscreen = refine_mask(&RefineMaskInput {
+            source_path: src.to_string_lossy().into_owned(),
+            expected_source_sha256: None,
+            base_mask_path: None,
+            output_mask_path: None,
+            strokes: vec![
+                MaskStroke {
+                    tool: MaskStrokeTool::IncludePoint,
+                    points: vec![PixelPoint {
+                        x: i32::MAX,
+                        y: i32::MAX,
+                    }],
+                    radius_px: 16,
+                },
+                MaskStroke {
+                    tool: MaskStrokeTool::IncludePoint,
+                    points: vec![PixelPoint {
+                        x: i32::MIN,
+                        y: i32::MIN,
+                    }],
+                    radius_px: 16,
+                },
+                MaskStroke {
+                    tool: MaskStrokeTool::BrushAdd,
+                    points: vec![
+                        PixelPoint {
+                            x: i32::MIN,
+                            y: i32::MIN,
+                        },
+                        PixelPoint {
+                            x: i32::MIN + 5,
+                            y: i32::MIN + 5,
+                        },
+                    ],
+                    radius_px: 8,
+                },
+            ],
+            show_outline: true,
+        })
+        .unwrap();
+        assert_eq!(offscreen.coverage, 0.0);
+        assert!(offscreen.bounds_px.is_none());
+
+        let crossing = refine_mask(&RefineMaskInput {
+            source_path: src.to_string_lossy().into_owned(),
+            expected_source_sha256: None,
+            base_mask_path: None,
+            output_mask_path: None,
+            strokes: vec![MaskStroke {
+                tool: MaskStrokeTool::BrushAdd,
+                points: vec![
+                    PixelPoint { x: i32::MIN, y: 8 },
+                    PixelPoint { x: i32::MAX, y: 8 },
+                ],
+                radius_px: 2,
+            }],
+            show_outline: true,
+        })
+        .unwrap();
+        assert!(crossing.coverage > 0.0);
+        assert!(crossing.bounds_px.is_some());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

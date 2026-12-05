@@ -325,3 +325,56 @@ fn projection_create_and_package_enforce_relative_units_angle_clamp_research_gat
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn projection_notice_never_overlaps_active_subpanel_across_resolutions() {
+    let mut c = Controller::new(FakeEngine::default());
+    c.apply(Command::EnterStudio);
+    c.apply(Command::StudioNav(StudioWorkspace::Projection));
+
+    for tab in ProjectionTab::ALL {
+        c.view.studio.projection.tab = tab;
+        let active_sel = match tab {
+            ProjectionTab::Create => "#studioProjCreatePanel",
+            ProjectionTab::Package => "#studioProjPackagePanel",
+        };
+        for inspector_open in [false, true] {
+            c.view.studio.inspector_open = inspector_open;
+            for (w, h) in [(960, 540), (1280, 720), (1920, 1080)] {
+                let (_, mut rdoc) = Session::mount(&c.view).unwrap();
+                let rvp = set_doc_viewport(&mut rdoc, w, h);
+                rdoc.update_module_props(meari_props(&c.view)).unwrap();
+                rdoc.renderer.rasterize(&rvp).unwrap();
+                let label = format!("Projection({tab:?}, insp={inspector_open})@{w}x{h}");
+                assert_panel_no_overflow(&rdoc, "#studioProjectionPanel", &label);
+
+                let base = &*rdoc.renderer.document;
+                let subslot_id = base
+                    .query_selector("#studioProjectionPanel .kk-studio-subslot")
+                    .unwrap()
+                    .unwrap();
+                let active_id = base.query_selector(active_sel).unwrap().unwrap();
+                let notice_id = base.query_selector("#studioProjNotice").unwrap().unwrap();
+
+                let subslot_l = *base.get_node(subslot_id).unwrap().final_layout();
+                let active_l = *base.get_node(active_id).unwrap().final_layout();
+                let notice_l = *base.get_node(notice_id).unwrap().final_layout();
+
+                let active_bottom_in_subslot = active_l.location.y + active_l.size.height;
+                let active_bottom_in_panel = subslot_l.location.y + active_bottom_in_subslot;
+                assert!(
+                    subslot_l.size.height + 0.5 >= active_bottom_in_subslot,
+                    "{label}: .kk-studio-subslot shrank below {active_sel} (subslot_h={:.1} < active_bottom={:.1})",
+                    subslot_l.size.height,
+                    active_bottom_in_subslot
+                );
+                assert!(
+                    notice_l.location.y + 0.5 >= active_bottom_in_panel,
+                    "{label}: #studioProjNotice overlaps {active_sel} (notice_y={:.1} < active_bottom={:.1})",
+                    notice_l.location.y,
+                    active_bottom_in_panel
+                );
+            }
+        }
+    }
+}

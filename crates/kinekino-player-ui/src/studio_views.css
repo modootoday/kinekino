@@ -39,7 +39,7 @@
 .aw-icon-lock { --aw-icon-source: url("../../../assets/design/icons/lock.svg"); }
 .aw-icon-track-video { --aw-icon-source: url("../../../assets/design/icons/track-video.svg"); }
 .aw-icon-track-subtitle { --aw-icon-source: url("../../../assets/design/icons/track-subtitle.svg"); }
-.kk-studio-subslot { position: relative; display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.kk-studio-subslot { position: relative; display: flex; flex-direction: column; flex: 1 0 auto; }
 .kk-studio-subpanel { display: flex; flex-direction: column; gap: var(--aw-space-3); min-width: 0; }
 .kk-studio-card-canvas { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--aw-space-3); min-height: 220px; padding: var(--aw-space-5); border: var(--aw-border-thin) solid var(--aw-border); border-radius: var(--aw-radius-control); background: var(--aw-surface-preview); text-align: center; }
 .kk-studio-card-front { margin: 0; font-size: var(--aw-font-heading); font-weight: var(--aw-font-semibold); color: var(--aw-text); overflow-wrap: anywhere; }
