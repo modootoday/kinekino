@@ -425,3 +425,162 @@ fn studio_bridge_wires_subtitles_convert_from_transcript_correction_and_unsuppor
     assert!(!exported.overwrite);
     assert_eq!(exported.cue_count, 1);
 }
+
+#[test]
+fn studio_bridge_correction_controller_accept_export_losses_and_revert_all() {
+    use kinekino_core::playback::{FakeSurface, RgbaFrame, VideoSurface};
+    use kinekino_core::port::error::PortResult;
+    use kinekino_core::studio::{StudioWorkspace, SubtitleTab};
+    use kinekino_player_ui::{Command, Controller, Engine, StudioView, meari_props};
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct NoopEngine(FakeSurface);
+    impl VideoSurface for NoopEngine {
+        fn frame_ready(&mut self) -> PortResult<bool> {
+            self.0.frame_ready()
+        }
+        fn render(&mut self, frame: &mut RgbaFrame) -> PortResult<()> {
+            self.0.render(frame)
+        }
+    }
+    impl Engine for NoopEngine {
+        fn begin_load(&mut self, _: &str, _: f64) -> PortResult<()> {
+            Ok(())
+        }
+        fn load_ready(&mut self) -> PortResult<bool> {
+            Ok(true)
+        }
+        fn command(&mut self, _: &[&str]) -> PortResult<()> {
+            Ok(())
+        }
+        fn property(&mut self, _: &str) -> Option<f64> {
+            None
+        }
+    }
+    fn settle(c: &mut Controller<NoopEngine>) {
+        for _ in 0..80 {
+            c.poll();
+            if !c.view.studio.busy {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let _ = std::mem::size_of::<StudioView>();
+
+    let prop_root = TempDir::new("bridge-corr-e2e");
+    let work_dir = TempDir::new("bridge-corr-e2e-out");
+    let src_text = "테스트 원문";
+    let created = kinekino_host::execute_with_args(
+        &[
+            "--proposal-root".into(),
+            prop_root.path().to_string_lossy().into_owned(),
+        ],
+        json!({
+            "context": { "request_id": "seed-e2e", "api_version": "1" },
+            "command": "proposals.create",
+            "payload": {
+                "proposal_id": "prop-e2e-1",
+                "source": {
+                    "source_id": "src-e2e",
+                    "source_revision": "1",
+                    "source_sha256": sha256_hex(src_text.as_bytes()),
+                    "cues": [{ "cue_id": "c0", "text": src_text, "start_us": "1000500", "end_us": "2500000" }]
+                },
+                "generated": {
+                    "task": "correction",
+                    "raw_text": json!({ "task": "correction", "edits": [{ "cue_id": "c0", "text": "교정안" }] }).to_string()
+                }
+            }
+        }),
+    );
+    assert_eq!(created["ok"], true, "{created}");
+
+    let bridge = StudioBridge::new(StudioRoots {
+        proposal_root: Some(prop_root.path().to_path_buf()),
+        ..Default::default()
+    });
+    let mut c = Controller::new(NoopEngine::default()).with_studio(Box::new(bridge));
+    c.apply(Command::EnterStudio);
+    c.apply(Command::StudioNav(StudioWorkspace::Subtitles));
+    c.apply(Command::StudioSubTab(SubtitleTab::Correction));
+    settle(&mut c);
+
+    // Bug 1: accept bumps draft_revision so subsequent save does not hit revision_conflict.
+    c.apply(Command::StudioCorrAccept);
+    settle(&mut c);
+    fn corr(ctl: &Controller<NoopEngine>) -> &StudioView {
+        &ctl.view.studio
+    }
+    assert_eq!(
+        corr(&c)
+            .subtitles
+            .correction
+            .detail
+            .as_ref()
+            .unwrap()
+            .draft_revision,
+        2
+    );
+    c.apply(Command::StudioCorrDraftChanged("수락 후 편집".into()));
+    c.apply(Command::StudioCorrSaveDraft);
+    settle(&mut c);
+    assert!(
+        !corr(&c)
+            .subtitles
+            .correction
+            .notice
+            .contains("revision_conflict"),
+        "post-accept save failed: {}",
+        corr(&c).subtitles.correction.notice
+    );
+
+    // Bug 3: revert all cues to source_text and save succeeds against real ProposalPayload::validate.
+    c.apply(Command::StudioCorrRevertItem);
+    c.apply(Command::StudioCorrSaveDraft);
+    settle(&mut c);
+    assert!(
+        !corr(&c)
+            .subtitles
+            .correction
+            .notice
+            .contains("invalid_argument"),
+        "revert-all save failed: {}",
+        corr(&c).subtitles.correction.notice
+    );
+    assert_eq!(
+        corr(&c).subtitles.correction.detail.as_ref().unwrap().items[0].edited_text,
+        src_text
+    );
+
+    // Bug 2: accept and export sub-ms cue to SRT without allow_loss -> needs_input losses bound in props.
+    c.apply(Command::StudioCorrAccept);
+    settle(&mut c);
+    let srt_out = work_dir.path().join("e2e-loss.srt");
+    c.apply(Command::StudioCorrExportPathChanged(
+        srt_out.to_string_lossy().into_owned(),
+    ));
+    c.apply(Command::StudioCorrExportRun);
+    settle(&mut c);
+    assert!(
+        c.view
+            .studio
+            .subtitles
+            .correction
+            .export_losses
+            .iter()
+            .any(|l| l.code == "timestamp_precision_reduced")
+    );
+    let props = meari_props(&c.view);
+    assert!(
+        format!("{:?}", props.get("noCorrExportLosses")).contains("Bool(false)"),
+        "expected noCorrExportLosses=Bool(false), got {:?}",
+        props.get("noCorrExportLosses")
+    );
+    let loss_prop = format!("{:?}", props.get("corrExportLosses"));
+    assert!(
+        loss_prop.contains("timestamp_precision_reduced"),
+        "expected corrExportLosses to contain timestamp_precision_reduced, got {loss_prop}"
+    );
+}

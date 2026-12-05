@@ -27,7 +27,11 @@ pub(super) fn select_row<E: Engine>(ctl: &mut Controller<E>, idx: usize) {
     let Some(row) = ctl.view.studio.subtitles.correction.rows.get(idx).cloned() else {
         return;
     };
-    ctl.view.studio.subtitles.correction.selected_row = Some(idx);
+    let corr = &mut ctl.view.studio.subtitles.correction;
+    corr.selected_row = Some(idx);
+    corr.export_allow_loss = false;
+    corr.export_losses.clear();
+    corr.export_receipt = None;
     inspect_id(ctl, row.proposal_id);
 }
 
@@ -92,6 +96,11 @@ pub(super) fn save_draft<E: Engine>(ctl: &mut Controller<E>) {
             edits.push((item.cue_id.clone(), text));
         }
     }
+    if edits.is_empty()
+        && let Some(item) = detail.items.get(item_idx)
+    {
+        edits.push((item.cue_id.clone(), corr.draft_input.clone()));
+    }
     let req = EditProposalCuesRequest {
         proposal_id: detail.proposal_id.clone(),
         expected_revision: detail.draft_revision,
@@ -129,10 +138,12 @@ pub(super) fn accept<E: Engine>(ctl: &mut Controller<E>) {
 
 pub(super) fn set_export_path<E: Engine>(ctl: &mut Controller<E>, path: String) {
     let trimmed = path.trim();
-    ctl.view.studio.subtitles.correction.export_collision =
-        !trimmed.is_empty() && Path::new(trimmed).exists();
-    ctl.view.studio.subtitles.correction.export_path = path;
-    ctl.view.studio.subtitles.correction.export_receipt = None;
+    let corr = &mut ctl.view.studio.subtitles.correction;
+    corr.export_collision = !trimmed.is_empty() && Path::new(trimmed).exists();
+    corr.export_path = path;
+    corr.export_allow_loss = false;
+    corr.export_losses.clear();
+    corr.export_receipt = None;
 }
 
 pub(super) fn browse_export<E: Engine>(ctl: &Controller<E>) -> Effect {
@@ -246,15 +257,30 @@ pub(super) fn handle_detail<E: Engine>(
 ) {
     match res {
         Ok(detail) => {
-            let first_text = detail
-                .items
-                .first()
-                .map(|i| i.edited_text.clone())
-                .unwrap_or_default();
-            let sel = detail.items.first().map(|_| 0);
             let corr = &mut ctl.view.studio.subtitles.correction;
+            let prev_cue_id = corr.detail.as_ref().and_then(|prev| {
+                (prev.proposal_id == detail.proposal_id)
+                    .then(|| corr.selected_item.and_then(|idx| prev.items.get(idx)))
+                    .flatten()
+                    .map(|item| item.cue_id.clone())
+            });
+            let sel = prev_cue_id
+                .as_deref()
+                .and_then(|id| detail.items.iter().position(|item| item.cue_id == id))
+                .or_else(|| detail.items.first().map(|_| 0));
+            let draft_text = sel
+                .and_then(|idx| detail.items.get(idx))
+                .map(|item| item.edited_text.clone())
+                .unwrap_or_default();
             corr.selected_item = sel;
-            corr.draft_input = first_text;
+            corr.draft_input = draft_text;
+            if let Some(row) = corr
+                .rows
+                .iter_mut()
+                .find(|r| r.proposal_id == detail.proposal_id)
+            {
+                row.draft_revision = detail.draft_revision;
+            }
             corr.notice = format!(
                 "제안 {} (draft_revision: {} · {})",
                 detail.proposal_id,
@@ -288,16 +314,21 @@ pub(super) fn handle_accepted<E: Engine>(
     match res {
         Ok(acc) => {
             let id = acc.proposal_id.clone();
-            if let Some(detail) = ctl.view.studio.subtitles.correction.detail.as_mut()
+            let corr = &mut ctl.view.studio.subtitles.correction;
+            if let Some(detail) = corr.detail.as_mut()
                 && detail.proposal_id == id
             {
+                detail.draft_revision = acc.output_revision;
                 detail.acceptance = Some(acc.clone());
             }
-            ctl.view.studio.subtitles.correction.notice = format!(
+            if let Some(row) = corr.rows.iter_mut().find(|r| r.proposal_id == id) {
+                row.draft_revision = acc.output_revision;
+            }
+            corr.notice = format!(
                 "제안 수락 완료 (output_revision: {}, automatic_application_enabled: {})",
                 acc.output_revision, acc.automatic_application_enabled
             );
-            ctl.view.studio.subtitles.correction.notice_kind = "info";
+            corr.notice_kind = "info";
         }
         Err(err) => {
             ctl.view.studio.subtitles.correction.notice = format!("[{}] {}", err.code, err.message);

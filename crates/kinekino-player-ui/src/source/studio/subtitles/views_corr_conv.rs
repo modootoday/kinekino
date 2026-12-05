@@ -72,6 +72,10 @@ pub fn correction_panel() -> String {
       <span className="aw-icon aw-icon-warning" aria-hidden="true"></span>
       <div className="aw-notice-content"><p className="aw-notice-title">경로 충돌</p><p className="aw-notice-detail">같은 경로에 파일이 이미 존재합니다 (overwrite: false).</p></div>
     </div>
+    <div id="studioCorrLossNotice" className="aw-loss-notice" role="status" hidden={{props.noCorrExportLosses}}>
+      <span className="aw-icon aw-icon-warning" aria-hidden="true"></span>
+      <div><h3>내보내기 손실 검토</h3><p className="aw-notice-detail">{{props.corrExportLosses}}</p></div>
+    </div>
   </article>
   <div id="studioCorrNotice" className={{props.corrNoticeClass}} role="status">
     <span className="aw-icon aw-icon-info" aria-hidden="true"></span>

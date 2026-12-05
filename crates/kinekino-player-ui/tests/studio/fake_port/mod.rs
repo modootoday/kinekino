@@ -1,231 +1,13 @@
 //! Configurable `FakeStudioPort` double for Studio view and worker tests.
+mod state;
+
+pub use state::FakeStudioState;
+
 use kinekino_core::studio::*;
 use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, Mutex, atomic::Ordering},
     time::Duration,
 };
-
-pub struct FakeStudioState {
-    pub caps: StudioCapabilities,
-    pub jobs: Vec<JobDetail>,
-    pub models: ModelCatalogSnapshot,
-    pub model_details: Vec<ModelDetail>,
-    pub project: ProjectExportSummary,
-    pub cancel_calls: Vec<(String, u64)>,
-    pub retry_calls: Vec<(String, u64)>,
-    pub export_calls: Vec<ExportProjectRequest>,
-    pub from_transcript_calls: Vec<TranscriptToSubtitlesRequest>,
-    pub export_subtitles_calls: Vec<ExportAcceptedSubtitlesRequest>,
-    pub proposals: Vec<CorrectionProposalDetail>,
-    pub fail_verify: bool,
-    pub fail_retry_conflict: bool,
-    pub fail_edit_conflict: bool,
-    pub delay_list_jobs_ms: u64,
-    pub list_jobs_calls: AtomicUsize,
-}
-
-impl Default for FakeStudioState {
-    fn default() -> Self {
-        let rev = "a".repeat(40);
-        let cat_sha = "b".repeat(64);
-        let summary = ModelSummary {
-            model_id: "asr-tiny".into(),
-            task: "asr".into(),
-            task_label: "음성 인식".into(),
-            repo_id: "kinekino-test/asr-tiny".into(),
-            revision: rev.clone(),
-            format: "gguf".into(),
-            quantization: "Q8_0".into(),
-            license: "MIT".into(),
-            license_reference: "https://example.test/mit".into(),
-            runtime: "whisper.cpp".into(),
-            min_runtime_version: "1.0.0".into(),
-            file_count: 1,
-        };
-        let detail = ModelDetail {
-            summary: summary.clone(),
-            catalog_sha256: cat_sha.clone(),
-            supported_languages: vec!["ko".into(), "en".into()],
-            total_declared_bytes: 123_456,
-            declared_ram_bytes: None,
-            declared_vram_bytes: None,
-            files: vec![ModelFileStatus {
-                path: "model.gguf".into(),
-                state: "present_unverified".into(),
-                expected_bytes: Some(123_456),
-                observed_bytes: Some(123_456),
-                expected_sha256: Some("c".repeat(64)),
-                observed_sha256: None,
-            }],
-            integrity_status: "not_verified".into(),
-            runtime_admitted: false,
-            quality_approved: false,
-            license_permission: "not_verified".into(),
-        };
-        Self {
-            caps: StudioCapabilities {
-                jobs_read: true,
-                jobs_execution: true,
-                models_read: true,
-                models_verify: true,
-                models_install: false,
-                models_remove: false,
-                projects_read: true,
-                projects_export: true,
-                segment_detection: false,
-                subtitles_convert: true,
-                subtitles_ass_input: false,
-                subtitles_transcribe: false,
-                subtitles_ocr: false,
-                proposals_read: true,
-                proposals_list: true,
-                proposals_export_subtitles: true,
-            },
-            jobs: vec![
-                JobDetail {
-                    summary: JobSummary {
-                        job_id: format!("job-{}", "1".repeat(32)),
-                        operation: "subtitles.convert".into(),
-                        source_label: "ep01.srt".into(),
-                        state_key: "needs_input".into(),
-                        state_label: "확인 필요".into(),
-                        revision: 3,
-                        attempt: 1,
-                        output_path: None,
-                        cancel_requested: false,
-                        publication_started: false,
-                    },
-                    source_sha256: "d".repeat(64),
-                    source_bytes: 512,
-                    parameters_pretty: "{\"target\":\"vtt\"}".into(),
-                    output_sha256: None,
-                    output_bytes: None,
-                    failure_message: Some("모델을 선택해 주세요.".into()),
-                    failure_remediation: Some("select_model".into()),
-                    retryable: true,
-                },
-                JobDetail {
-                    summary: JobSummary {
-                        job_id: format!("job-{}", "2".repeat(32)),
-                        operation: "production.render_short".into(),
-                        source_label: "clip-01".into(),
-                        state_key: "failed".into(),
-                        state_label: "실패".into(),
-                        revision: 5,
-                        attempt: 2,
-                        output_path: None,
-                        cancel_requested: false,
-                        publication_started: false,
-                    },
-                    source_sha256: "e".repeat(64),
-                    source_bytes: 1024,
-                    parameters_pretty: "{}".into(),
-                    output_sha256: None,
-                    output_bytes: None,
-                    failure_message: Some("렌더 실패".into()),
-                    failure_remediation: Some("retry".into()),
-                    retryable: true,
-                },
-                JobDetail {
-                    summary: JobSummary {
-                        job_id: format!("job-{}", "3".repeat(32)),
-                        operation: "subtitles.transcribe".into(),
-                        source_label: "ep02.mkv".into(),
-                        state_key: "running".into(),
-                        state_label: "실행 중".into(),
-                        revision: 2,
-                        attempt: 1,
-                        output_path: None,
-                        cancel_requested: false,
-                        publication_started: false,
-                    },
-                    source_sha256: "f".repeat(64),
-                    source_bytes: 2048,
-                    parameters_pretty: "{}".into(),
-                    output_sha256: None,
-                    output_bytes: None,
-                    failure_message: None,
-                    failure_remediation: None,
-                    retryable: false,
-                },
-                JobDetail {
-                    summary: JobSummary {
-                        job_id: format!("job-{}", "4".repeat(32)),
-                        operation: "segments.detect".into(),
-                        source_label: "ep03.mkv".into(),
-                        state_key: "cancelled".into(),
-                        state_label: "취소됨".into(),
-                        revision: 4,
-                        attempt: 1,
-                        output_path: None,
-                        cancel_requested: true,
-                        publication_started: false,
-                    },
-                    source_sha256: "0".repeat(64),
-                    source_bytes: 512,
-                    parameters_pretty: "{}".into(),
-                    output_sha256: None,
-                    output_bytes: None,
-                    failure_message: None,
-                    failure_remediation: None,
-                    retryable: true,
-                },
-            ],
-            models: ModelCatalogSnapshot {
-                catalog_sha256: cat_sha,
-                verification_available: true,
-                runtime_admitted: false,
-                quality_approved: false,
-                license_permission: "not_verified".into(),
-                models: vec![summary],
-            },
-            model_details: vec![detail],
-            project: ProjectExportSummary {
-                project_id: "proj-01".into(),
-                title: "실제 프로젝트 01".into(),
-                revision: 7,
-                revision_sha256: "9".repeat(64),
-                proposal_count: 2,
-                watching_label: Some("Episode 01".into()),
-                watching_source: Some("local_video".into()),
-            },
-            cancel_calls: vec![],
-            retry_calls: vec![],
-            export_calls: vec![],
-            from_transcript_calls: vec![],
-            export_subtitles_calls: vec![],
-            proposals: vec![CorrectionProposalDetail {
-                proposal_id: "corr-fake-1".into(),
-                schema_version: "1".into(),
-                draft_revision: 1,
-                draft_state: "editable".into(),
-                is_cue_source: true,
-                source_id: "src-fake-1".into(),
-                source_revision: 1,
-                source_sha256: "8".repeat(64),
-                generated_raw: "{\"task\":\"correction\",\"edits\":[{\"cue_id\":\"c0\",\"text\":\"테스트 교정\"}]}".into(),
-                import_error: None,
-                items: vec![CorrectionCueItem {
-                    cue_id: "c0".into(),
-                    start_us: Some(1_000_000),
-                    end_us: Some(3_000_000),
-                    source_text: "테스트 원문".into(),
-                    edited_text: "테스트 교정".into(),
-                    is_document_ref: false,
-                }],
-                acceptance: None,
-            }],
-            fail_verify: false,
-            fail_retry_conflict: false,
-            fail_edit_conflict: false,
-            delay_list_jobs_ms: 0,
-            list_jobs_calls: AtomicUsize::new(0),
-        }
-    }
-}
 
 pub struct FakeStudioPort(pub Arc<Mutex<FakeStudioState>>);
 
@@ -515,16 +297,38 @@ impl StudioPort for FakeStudioPort {
                 details: None,
             });
         }
+        if req.edits.is_empty() || req.edits.iter().any(|(_, t)| t.trim().is_empty()) {
+            return Err(StudioError {
+                code: "invalid_argument".into(),
+                message:
+                    "Draft requires bounded text and unique references to existing source cues"
+                        .into(),
+                remediation: None,
+                retryable: false,
+                details: None,
+            });
+        }
         let p = st
             .proposals
             .iter_mut()
             .find(|p| p.proposal_id == req.proposal_id)
             .unwrap();
+        if p.draft_revision != req.expected_revision {
+            return Err(StudioError {
+                code: "revision_conflict".into(),
+                message: "Proposal revision changed; inspect before editing or accepting".into(),
+                remediation: None,
+                retryable: true,
+                details: None,
+            });
+        }
         p.draft_revision += 1;
         p.acceptance = None;
-        for (cue_id, text) in &req.edits {
-            if let Some(item) = p.items.iter_mut().find(|i| i.cue_id == *cue_id) {
+        for item in &mut p.items {
+            if let Some((_, text)) = req.edits.iter().find(|(id, _)| *id == item.cue_id) {
                 item.edited_text = text.clone();
+            } else {
+                item.edited_text = item.source_text.clone();
             }
         }
         Ok(p.clone())
@@ -534,7 +338,7 @@ impl StudioPort for FakeStudioPort {
         &self,
         proposal_id: &str,
         target_source_revision: u64,
-        _expected_revision: u64,
+        expected_revision: u64,
     ) -> Result<ProposalAcceptanceSummary, StudioError> {
         let mut st = self.0.lock().unwrap();
         let p = st
@@ -542,15 +346,26 @@ impl StudioPort for FakeStudioPort {
             .iter_mut()
             .find(|p| p.proposal_id == proposal_id)
             .unwrap();
+        if p.draft_revision != expected_revision {
+            return Err(StudioError {
+                code: "revision_conflict".into(),
+                message: "Proposal revision changed; inspect before editing or accepting".into(),
+                remediation: None,
+                retryable: true,
+                details: None,
+            });
+        }
+        let output_revision = p.draft_revision + 1;
         let acc = ProposalAcceptanceSummary {
             proposal_id: p.proposal_id.clone(),
             draft_revision: p.draft_revision,
             source_id: p.source_id.clone(),
             source_revision: target_source_revision,
             source_sha256: p.source_sha256.clone(),
-            output_revision: p.draft_revision,
+            output_revision,
             automatic_application_enabled: false,
         };
+        p.draft_revision = output_revision;
         p.acceptance = Some(acc.clone());
         Ok(acc)
     }
@@ -560,6 +375,27 @@ impl StudioPort for FakeStudioPort {
         req: &ExportAcceptedSubtitlesRequest,
     ) -> Result<ExportAcceptedSubtitlesReceipt, StudioError> {
         let mut st = self.0.lock().unwrap();
+        let has_sub_ms = st
+            .proposals
+            .iter()
+            .find(|p| p.proposal_id == req.proposal_id)
+            .is_some_and(|p| {
+                p.items.iter().any(|i| {
+                    i.start_us.is_some_and(|u| u % 1000 != 0)
+                        || i.end_us.is_some_and(|u| u % 1000 != 0)
+                })
+            });
+        let losses = if has_sub_ms && req.output_format != SubtitleFormatKind::Ass {
+            vec![SubtitleLossItem {
+                code: "timestamp_precision_reduced".into(),
+                message: "SRT/VTT timestamps truncate microseconds to milliseconds".into(),
+            }]
+        } else {
+            vec![]
+        };
+        if !losses.is_empty() && !req.allow_loss {
+            return Err(StudioError::needs_input_losses("Review losses", &losses));
+        }
         st.export_subtitles_calls.push(req.clone());
         Ok(ExportAcceptedSubtitlesReceipt {
             output_path: req.output_path.clone(),
@@ -567,7 +403,7 @@ impl StudioPort for FakeStudioPort {
             output_sha256: "6".repeat(64),
             output_bytes: 42,
             cue_count: 1,
-            losses: vec![],
+            losses,
             overwrite: false,
         })
     }
