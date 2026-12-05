@@ -18,7 +18,7 @@ pub fn cards_workspace() -> String {
         r#"<section id="studioCardsPanel" className={{props.studioCardsClass}} aria-label="카드뉴스 제작" aria-hidden={{props.noStudioCards}}>
   <header className="aw-workspace-heading"><h1>AI 제작 · 카드뉴스</h1><p>카드 제안과 CardDocument를 편집하고 검토용 PNG 산출물을 생성합니다.</p></header>
   <div className="kk-studio-row">
-    <button id="studioCardsPropRefresh" className="aw-button aw-button-compact" tabIndex={{props.studioCardsTab}} onClick={{() => setstudioCardsPropRefreshCount(p => p + 1)}}><span className="aw-icon aw-icon-refresh" aria-hidden="true"></span>제안 새로고침</button>
+    <button id="studioCardsPropRefresh" className="aw-button aw-button-compact" disabled={{props.noStudioCards}} tabIndex={{props.studioCardsTab}} onClick={{() => setstudioCardsPropRefreshCount(p => p + 1)}}><span className="aw-icon aw-icon-refresh" aria-hidden="true"></span>제안 새로고침</button>
     <button id="studioCardsAdd" className="aw-button aw-button-compact" disabled={{props.cardsAddDisabled}} tabIndex={{props.cardsAddTab}} onClick={{() => setstudioCardsAddCount(p => p + 1)}}><span className="aw-icon aw-icon-plus" aria-hidden="true"></span>추가</button>
     <button id="studioCardsDuplicate" className="aw-button aw-button-compact" disabled={{props.cardsEditDisabled}} tabIndex={{props.cardsEditTab}} onClick={{() => setstudioCardsDuplicateCount(p => p + 1)}}><span className="aw-icon aw-icon-copy" aria-hidden="true"></span>복제</button>
     <button id="studioCardsDelete" className="aw-button aw-button-compact" disabled={{props.cardsEditDisabled}} tabIndex={{props.cardsEditTab}} onClick={{() => setstudioCardsDeleteCount(p => p + 1)}}><span className="aw-icon aw-icon-delete" aria-hidden="true"></span>삭제</button>
@@ -67,17 +67,17 @@ pub fn cards_workspace() -> String {
     <div className="kk-studio-field-row">
       <label className="kk-studio-field-label" htmlFor="studioCardsFramePath">프레임 PNG</label>
       <input id="studioCardsFramePath" className="aw-text-input kk-studio-grow" type="text" placeholder="절대 .png 경로" disabled={{props.noStudioCards}} tabIndex={{props.studioCardsTab}} value={{props.cardsFramePathValue}}/>
-      <button id="studioCardsBrowseFrame" className="aw-button aw-button-compact" tabIndex={{props.studioCardsTab}} onClick={{() => setstudioCardsBrowseFrameCount(p => p + 1)}}>찾아보기</button>
-      <button id="studioCardsInspectFrame" className="aw-button aw-button-compact" tabIndex={{props.studioCardsTab}} onClick={{() => setstudioCardsInspectFrameCount(p => p + 1)}}>SHA 검사</button>
+      <button id="studioCardsBrowseFrame" className="aw-button aw-button-compact" disabled={{props.noStudioCards}} tabIndex={{props.studioCardsTab}} onClick={{() => setstudioCardsBrowseFrameCount(p => p + 1)}}>찾아보기</button>
+      <button id="studioCardsInspectFrame" className="aw-button aw-button-compact" disabled={{props.noStudioCards}} tabIndex={{props.studioCardsTab}} onClick={{() => setstudioCardsInspectFrameCount(p => p + 1)}}>SHA 검사</button>
     </div>
     <p className="aw-muted aw-numeric">{{props.cardsFrameMeta}}</p>
     <div className="kk-studio-field-row">
       <label className="kk-studio-field-label" htmlFor="studioCardsOutPath">출력 경로</label>
       <input id="studioCardsOutPath" className="aw-text-input kk-studio-grow" type="text" placeholder="새 검토 PNG 또는 번들 디렉터리" disabled={{props.noStudioCards}} tabIndex={{props.studioCardsTab}} value={{props.cardsOutPathValue}}/>
-      <button id="studioCardsBrowseOut" className="aw-button aw-button-compact" tabIndex={{props.studioCardsTab}} onClick={{() => setstudioCardsBrowseOutCount(p => p + 1)}}>저장 위치</button>
+      <button id="studioCardsBrowseOut" className="aw-button aw-button-compact" disabled={{props.noStudioCards}} tabIndex={{props.studioCardsTab}} onClick={{() => setstudioCardsBrowseOutCount(p => p + 1)}}>저장 위치</button>
     </div>
     <div className="kk-studio-actions">
-      <button id="studioCardsReviewOnly" className="aw-filter" aria-pressed={{props.cardsReviewOnly}} tabIndex={{props.studioCardsTab}} onClick={{() => setstudioCardsReviewOnlyCount(p => p + 1)}}>검토용 미승인 산출물 확인 (review_artifact_only)</button>
+      <button id="studioCardsReviewOnly" className="aw-filter" aria-pressed={{props.cardsReviewOnly}} disabled={{props.noStudioCards}} tabIndex={{props.studioCardsTab}} onClick={{() => setstudioCardsReviewOnlyCount(p => p + 1)}}>검토용 미승인 산출물 확인 (review_artifact_only)</button>
       <button id="studioCardsExportPng" className="aw-button aw-button-primary" disabled={{props.cardsExportPngDisabled}} tabIndex={{props.cardsExportPngTab}} onClick={{() => setstudioCardsExportPngCount(p => p + 1)}}>단일 검토 PNG 내보내기</button>
       <button id="studioCardsExportBundle" className="aw-button aw-button-outline-accent" disabled={{props.cardsExportBundleDisabled}} tabIndex={{props.cardsExportBundleTab}} onClick={{() => setstudioCardsExportBundleCount(p => p + 1)}}>전체 카드 번들 (Jobs)</button>
     </div>

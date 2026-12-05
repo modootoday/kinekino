@@ -60,7 +60,7 @@ fn png_chunk(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
     out
 }
 
-fn make_4x4_rgba_png() -> Vec<u8> {
+pub(super) fn make_4x4_rgba_png() -> Vec<u8> {
     let mut ihdr = Vec::with_capacity(13);
     ihdr.extend_from_slice(&4u32.to_be_bytes());
     ihdr.extend_from_slice(&4u32.to_be_bytes());

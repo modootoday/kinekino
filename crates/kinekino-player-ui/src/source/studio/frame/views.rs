@@ -38,7 +38,7 @@ pub fn frame_workspace() -> String {
         <div className="kk-studio-field-row">
           <label className="kk-studio-field-label" htmlFor="studioFrameCaptureOut">저장 PNG 경로</label>
           <input id="studioFrameCaptureOut" className="aw-text-input kk-studio-grow" type="text" placeholder="새 .png 절대 경로 (overwrite: false)" disabled={{props.noStudioFrameRaw}} tabIndex={{props.studioFrameRawTab}} value={{props.frameOutValue}}/>
-          <button id="studioFrameBrowseOut" className="aw-button aw-button-compact" tabIndex={{props.studioFrameRawTab}} onClick={{() => setstudioFrameBrowseOutCount(p => p + 1)}}>저장 위치</button>
+          <button id="studioFrameBrowseOut" className="aw-button aw-button-compact" disabled={{props.noStudioFrameRaw}} tabIndex={{props.studioFrameRawTab}} onClick={{() => setstudioFrameBrowseOutCount(p => p + 1)}}>저장 위치</button>
         </div>
         <div className="kk-studio-row">
           <button id="studioFrameSubInclude" className="aw-filter" aria-pressed="false" disabled={{true}} tabIndex="-1" onClick={{() => setstudioFrameSubIncludeCount(p => p + 1)}}>자막 포함 토글 (미지원 · 별도 트랙 제외)</button>
@@ -64,14 +64,14 @@ pub fn frame_workspace() -> String {
         <div className="kk-studio-field-row">
           <label className="kk-studio-field-label" htmlFor="studioSnapSrcPath">원본 PNG</label>
           <input id="studioSnapSrcPath" className="aw-text-input kk-studio-grow" type="text" placeholder="절대 .png 경로" disabled={{props.noStudioFrameCrop}} tabIndex={{props.studioFrameCropTab}} value={{props.snapSrcValue}}/>
-          <button id="studioSnapBrowseSrc" className="aw-button aw-button-compact" tabIndex={{props.studioFrameCropTab}} onClick={{() => setstudioSnapBrowseSrcCount(p => p + 1)}}>찾아보기</button>
-          <button id="studioSnapInspectSrc" className="aw-button aw-button-compact" tabIndex={{props.studioFrameCropTab}} onClick={{() => setstudioSnapInspectSrcCount(p => p + 1)}}>SHA 검사</button>
+          <button id="studioSnapBrowseSrc" className="aw-button aw-button-compact" disabled={{props.noStudioFrameCrop}} tabIndex={{props.studioFrameCropTab}} onClick={{() => setstudioSnapBrowseSrcCount(p => p + 1)}}>찾아보기</button>
+          <button id="studioSnapInspectSrc" className="aw-button aw-button-compact" disabled={{props.noStudioFrameCrop}} tabIndex={{props.studioFrameCropTab}} onClick={{() => setstudioSnapInspectSrcCount(p => p + 1)}}>SHA 검사</button>
         </div>
         <p className="aw-muted aw-numeric">{{props.snapSrcMeta}}</p>
         <div className="kk-studio-field-row">
           <label className="kk-studio-field-label" htmlFor="studioSnapOutPath">출력 PNG</label>
           <input id="studioSnapOutPath" className="aw-text-input kk-studio-grow" type="text" placeholder="새 .png 절대 경로 (overwrite: false)" disabled={{props.noStudioFrameCrop}} tabIndex={{props.studioFrameCropTab}} value={{props.snapOutValue}}/>
-          <button id="studioSnapBrowseOut" className="aw-button aw-button-compact" tabIndex={{props.studioFrameCropTab}} onClick={{() => setstudioSnapBrowseOutCount(p => p + 1)}}>저장 위치</button>
+          <button id="studioSnapBrowseOut" className="aw-button aw-button-compact" disabled={{props.noStudioFrameCrop}} tabIndex={{props.studioFrameCropTab}} onClick={{() => setstudioSnapBrowseOutCount(p => p + 1)}}>저장 위치</button>
         </div>
         <div className="kk-studio-row">
           <label className="kk-studio-field-label" htmlFor="studioSnapCropX">X</label>

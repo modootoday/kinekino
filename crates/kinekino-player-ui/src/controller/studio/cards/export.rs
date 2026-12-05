@@ -5,8 +5,8 @@ use crate::controller::{Controller, Effect, Engine, StudioFilePick, StudioFilePi
 use crate::source::studio::StudioCardsView;
 use kinekino_core::studio::{
     CardDraftItem, CardProjectSummary, CardReviewPngReceipt, CardTemplateOption,
-    ExportCardReviewPngRequest, ExportCardsJobRequest, JobDetail, PngSourceInfo,
-    SaveCardProjectRequest, StudioError,
+    ExportCardFrameSelection, ExportCardReviewPngRequest, ExportCardsJobRequest, JobDetail,
+    PngSourceInfo, SaveCardProjectRequest, StudioError,
 };
 use std::path::Path;
 
@@ -286,28 +286,41 @@ pub(super) fn export_bundle_job<E: Engine>(ctl: &mut Controller<E>) {
         ctl.view.studio.cards.notice_kind = "warning";
         return;
     }
-    let mut frames: Vec<(String, String, String)> = ca
-        .deck
+    let frame_required = ca
+        .templates
         .iter()
-        .filter_map(|c| {
-            Some((
-                c.card_id.clone(),
-                c.frame_artifact_id.clone()?,
-                c.frame_png_sha256.clone()?,
-            ))
-        })
-        .collect();
-    if frames.is_empty() && !ca.frame_path_input.is_empty() && !ca.frame_sha256.is_empty() {
-        let card_id = ca
-            .selected_card
-            .and_then(|i| ca.deck.get(i))
-            .map(|c| c.card_id.clone())
-            .unwrap_or_else(|| "card-1".into());
-        frames.push((
-            card_id,
-            ca.frame_path_input.clone(),
-            ca.frame_sha256.clone(),
-        ));
+        .find(|t| t.template_id == proj.template_id)
+        .map_or_else(
+            || proj.cards.iter().any(|c| c.frame_artifact_id.is_some()),
+            |t| t.frame_required,
+        );
+    let mut frames = Vec::new();
+    if frame_required {
+        let mut seen_ids = std::collections::BTreeSet::new();
+        for card in &proj.cards {
+            let (Some(aid), Some(pin_sha)) = (&card.frame_artifact_id, &card.frame_png_sha256)
+            else {
+                continue;
+            };
+            if !seen_ids.insert(aid.clone()) {
+                continue;
+            }
+            let resolved_path = ca.inspected_frames.get(pin_sha).cloned().or_else(|| {
+                let trimmed = ca.frame_path_input.trim();
+                (!trimmed.is_empty() && ca.frame_sha256 == *pin_sha).then(|| trimmed.to_owned())
+            });
+            let Some(path) = resolved_path else {
+                ctl.view.studio.cards.notice =
+                    format!("프레임 '{aid}'의 PNG 경로를 선택하고 SHA256 검사를 완료하세요.");
+                ctl.view.studio.cards.notice_kind = "warning";
+                return;
+            };
+            frames.push(ExportCardFrameSelection {
+                artifact_id: aid.clone(),
+                path,
+                png_sha256: pin_sha.clone(),
+            });
+        }
     }
     let req = ExportCardsJobRequest {
         document_id: proj.document_id.clone(),
@@ -376,6 +389,8 @@ pub(super) fn handle_png_inspected<E: Engine>(
     match res {
         Ok(info) => {
             let ca = &mut ctl.view.studio.cards;
+            ca.inspected_frames
+                .insert(info.sha256.clone(), info.path.clone());
             ca.frame_path_input = info.path;
             ca.frame_sha256 = info.sha256;
             ca.notice = format!("프레임 PNG 검사 완료 ({} × {}).", info.width, info.height);

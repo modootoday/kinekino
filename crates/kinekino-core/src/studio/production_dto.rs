@@ -333,11 +333,18 @@ pub struct CardReviewPngReceipt {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportCardFrameSelection {
+    pub artifact_id: String,
+    pub path: String,
+    pub png_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportCardsJobRequest {
     pub document_id: String,
     pub publication_revision: u64,
     pub publication_sha256: String,
-    pub frames: Vec<(String, String, String)>,
+    pub frames: Vec<ExportCardFrameSelection>,
     pub output_directory: String,
     pub review_artifact_only: bool,
     pub idempotency_key: String,

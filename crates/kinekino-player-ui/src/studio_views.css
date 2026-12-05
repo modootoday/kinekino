@@ -41,5 +41,8 @@
 .kk-studio-card-canvas { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--aw-space-3); min-height: 220px; padding: var(--aw-space-5); border: var(--aw-border-thin) solid var(--aw-border); border-radius: var(--aw-radius-control); background: var(--aw-surface-preview); text-align: center; }
 .kk-studio-card-front { margin: 0; font-size: var(--aw-font-heading); font-weight: var(--aw-font-semibold); color: var(--aw-text); overflow-wrap: anywhere; }
 .kk-studio-card-back { margin: 0; font-size: var(--aw-font-body); color: var(--aw-text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; }
-.kk-studio-num-input { width: 88px; }
+.kk-studio-num-input { width: 88px; min-width: 0; overflow: hidden; box-sizing: border-box; }
+.kk-studio-panel .aw-clip-recommendation { grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr); width: 100%; text-align: left; border-color: var(--aw-border-control); }
+.kk-studio-panel .aw-clip-recommendation-details { display: flex; flex-direction: column; gap: var(--aw-space-1); min-width: 0; }
+.kk-studio-panel .aw-clip-recommendation-details strong { display: block; overflow-wrap: anywhere; }
 textarea:focus, textarea:focus-visible { outline: var(--aw-border-focus) solid var(--aw-focus); outline-offset: calc(-1 * var(--aw-border-focus)); }

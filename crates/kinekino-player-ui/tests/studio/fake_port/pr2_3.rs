@@ -27,7 +27,19 @@ pub(super) fn capture_frame(
     })
 }
 
-pub(super) fn inspect_png_source(path: &str) -> Result<PngSourceInfo, StudioError> {
+pub(super) fn inspect_png_source(
+    st: &FakeStudioState,
+    path: &str,
+) -> Result<PngSourceInfo, StudioError> {
+    if st.fail_inspect_png {
+        return Err(StudioError {
+            code: "invalid_argument".into(),
+            message: "Bad PNG".into(),
+            remediation: None,
+            retryable: false,
+            details: None,
+        });
+    }
     Ok(PngSourceInfo {
         path: path.to_owned(),
         sha256: "e".repeat(64),

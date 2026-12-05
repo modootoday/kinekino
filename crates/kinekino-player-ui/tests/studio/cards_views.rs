@@ -184,3 +184,166 @@ fn cards_workspace_strips_fake_deck_enforces_cas_undo_and_gates_review_png() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cards_export_bundle_maps_pinned_frames_handles_text_only_and_gates_hidden_buttons() {
+    use kinekino_core::studio::CardDraftItem;
+
+    let state = Arc::new(Mutex::new(FakeStudioState::default()));
+    {
+        let mut st = state.lock().unwrap();
+        st.caps.export_cards_job = true;
+        // Two cards sharing the same pinned frame artifact_id "frame-art-1".
+        st.card_projects[0].cards = vec![
+            CardDraftItem {
+                index: 0,
+                card_id: "card-1".into(),
+                role: "cover".into(),
+                text_kind: "summary".into(),
+                front: "표지".into(),
+                back: "본문".into(),
+                source_refs: vec!["c0".into()],
+                time_range_label: "0:01 - 0:03".into(),
+                alt_text_draft: "대체".into(),
+                frame_artifact_id: Some("frame-art-1".into()),
+                frame_png_sha256: Some("e".repeat(64)),
+            },
+            CardDraftItem {
+                index: 1,
+                card_id: "card-2".into(),
+                role: "closing".into(),
+                text_kind: "summary".into(),
+                front: "마무리".into(),
+                back: "본문2".into(),
+                source_refs: vec!["c0".into()],
+                time_range_label: "0:01 - 0:03".into(),
+                alt_text_draft: "대체2".into(),
+                frame_artifact_id: Some("frame-art-1".into()),
+                frame_png_sha256: Some("e".repeat(64)),
+            },
+        ];
+    }
+
+    let dir = std::env::temp_dir().join(format!("kk-cards-r2-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let frame_png = dir.join("pinned.png");
+    let frame_path_str = frame_png.to_string_lossy().into_owned();
+    let out_dir = dir.join("bundle-out");
+
+    // 1) Hidden-tab disabled gating for Cards buttons.
+    let mut c =
+        Controller::new(FakeEngine::default()).with_studio(Box::new(FakeStudioPort(state.clone())));
+    c.apply(Command::EnterStudio);
+    let (_, mut doc) = Session::mount(&c.view).unwrap();
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    for sel in [
+        "#studioCardsPropRefresh",
+        "#studioCardsBrowseFrame",
+        "#studioCardsInspectFrame",
+        "#studioCardsBrowseOut",
+        "#studioCardsReviewOnly",
+    ] {
+        assert!(
+            is_disabled(&doc, sel),
+            "{sel} must be disabled when Cards hidden"
+        );
+    }
+
+    // Activate Cards -> buttons enabled.
+    c.apply(Command::StudioNav(StudioWorkspace::Cards));
+    settle_all(&mut c);
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    for sel in [
+        "#studioCardsPropRefresh",
+        "#studioCardsBrowseFrame",
+        "#studioCardsInspectFrame",
+        "#studioCardsBrowseOut",
+        "#studioCardsReviewOnly",
+    ] {
+        assert!(
+            !is_disabled(&doc, sel),
+            "{sel} must be enabled when Cards active"
+        );
+    }
+
+    // 2) Load project requiring frame-art-1 WITHOUT frame_path_input -> must fail cleanly.
+    c.apply(Command::StudioCards(StudioCardsCommand::ProjIdChanged(
+        "card-proj-01".into(),
+    )));
+    c.apply(Command::StudioCards(StudioCardsCommand::InspectProject));
+    settle_all(&mut c);
+    c.apply(Command::StudioCards(StudioCardsCommand::OutPathChanged(
+        out_dir.to_string_lossy().into_owned(),
+    )));
+    c.apply(Command::StudioCards(StudioCardsCommand::ToggleReviewOnly));
+    c.apply(Command::StudioCards(StudioCardsCommand::ExportBundleJob));
+    settle_all(&mut c);
+    assert!(
+        state.lock().unwrap().export_cards_calls.is_empty(),
+        "missing required frame PNG path must block ExportBundleJob cleanly"
+    );
+    assert_eq!(c.view.studio.cards.notice_kind, "warning");
+
+    // 3) Inspect frame.png -> ExportBundleJob passes real (artifact_id="frame-art-1", path, sha256)
+    //    and deduplicates shared artifact_id across both cards.
+    c.apply(Command::StudioCards(StudioCardsCommand::FramePathChanged(
+        frame_path_str.clone(),
+    )));
+    c.apply(Command::StudioCards(StudioCardsCommand::InspectFrame));
+    settle_all(&mut c);
+    c.apply(Command::StudioCards(StudioCardsCommand::ExportBundleJob));
+    settle_all(&mut c);
+    {
+        let st = state.lock().unwrap();
+        assert_eq!(st.export_cards_calls.len(), 1);
+        let frames = &st.export_cards_calls[0].frames;
+        assert_eq!(frames.len(), 1, "shared artifact_id must be deduplicated");
+        assert_eq!(frames[0].artifact_id, "frame-art-1");
+        assert_eq!(frames[0].path, frame_path_str);
+        assert_eq!(frames[0].png_sha256, "e".repeat(64));
+    }
+
+    // 4) Text-only template (`frame_required: false`) with frame_path_input still populated
+    //    must emit empty frames so backend never sees unused PNG selections.
+    {
+        let mut st = state.lock().unwrap();
+        st.export_cards_calls.clear();
+        st.card_templates[0].frame_required = false;
+        for card in &mut st.card_projects[0].cards {
+            card.frame_artifact_id = None;
+            card.frame_png_sha256 = None;
+        }
+    }
+    let mut c_text =
+        Controller::new(FakeEngine::default()).with_studio(Box::new(FakeStudioPort(state.clone())));
+    c_text.apply(Command::EnterStudio);
+    c_text.apply(Command::StudioNav(StudioWorkspace::Cards));
+    settle_all(&mut c_text);
+    c_text.apply(Command::StudioCards(StudioCardsCommand::ProjIdChanged(
+        "card-proj-01".into(),
+    )));
+    c_text.apply(Command::StudioCards(StudioCardsCommand::InspectProject));
+    settle_all(&mut c_text);
+    c_text.apply(Command::StudioCards(StudioCardsCommand::FramePathChanged(
+        frame_path_str,
+    )));
+    c_text.apply(Command::StudioCards(StudioCardsCommand::InspectFrame));
+    settle_all(&mut c_text);
+    c_text.apply(Command::StudioCards(StudioCardsCommand::OutPathChanged(
+        out_dir.to_string_lossy().into_owned(),
+    )));
+    c_text.apply(Command::StudioCards(StudioCardsCommand::ToggleReviewOnly));
+    c_text.apply(Command::StudioCards(StudioCardsCommand::ExportBundleJob));
+    settle_all(&mut c_text);
+    {
+        let st = state.lock().unwrap();
+        assert_eq!(st.export_cards_calls.len(), 1);
+        assert!(
+            st.export_cards_calls[0].frames.is_empty(),
+            "!frame_required must not send unused PNG selections: {:?}",
+            st.export_cards_calls[0].frames
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

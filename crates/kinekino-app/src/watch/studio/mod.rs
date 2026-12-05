@@ -78,6 +78,11 @@ impl StudioBridge {
         Self::new(StudioRoots::from_env(env))
     }
 
+    /// Serializes `ExportCardsJobRequest` into `production.export_cards` job `parameters`.
+    pub fn export_cards_job_parameters(req: &ExportCardsJobRequest) -> Value {
+        cards::export_cards_job_parameters(req)
+    }
+
     pub(super) fn call(
         &self,
         command: &str,

@@ -345,3 +345,76 @@ pub fn execute_endpoint_with_args(endpoint: &str, request: serde_json::Value) ->
     };
     serde_json::to_value(&response).unwrap_or_default()
 }
+
+/// Validates and prepares a `production.export_cards` parameter payload via `card_bundle::prepare`.
+pub fn prepare_card_bundle_preview(
+    card_project_root: &Path,
+    parameters: serde_json::Value,
+    frame_required: bool,
+) -> Result<usize, ApiError> {
+    use kinekino_player::application::card_bundle::{
+        self, BundleFrameObservation, BundleTemplatePin, CardBundleAssets, CardBundleRequest,
+        SelectedCardFrame,
+    };
+    use kinekino_player::domain::{api_values::DecimalU64, card_document::CardCanvas};
+
+    struct HostCardBundleAssets {
+        frame_required: bool,
+    }
+    impl CardBundleAssets for HostCardBundleAssets {
+        fn verify_template(&self, canvas: &CardCanvas) -> Result<BundleTemplatePin, ApiError> {
+            Ok(BundleTemplatePin {
+                role_layouts_and_pages: false,
+                frame_required: self.frame_required,
+                canvas: canvas.clone(),
+                common_font_sha256: vec!["0".repeat(64)],
+                license_refs: vec!["OFL-1.1".into()],
+                limitations: vec!["host_prepare_preview_only".into()],
+            })
+        }
+        fn inspect_frame(
+            &self,
+            selection: &SelectedCardFrame,
+        ) -> Result<BundleFrameObservation, ApiError> {
+            let info = inspect_png_source(&selection.path)?;
+            if info.sha256 != selection.png_sha256 {
+                return Err(ApiError::new(
+                    ErrorCode::RevisionConflict,
+                    "Selected PNG SHA256 differs from file on disk",
+                ));
+            }
+            Ok(BundleFrameObservation {
+                sha256: info.sha256,
+                bytes: DecimalU64(info.bytes),
+                width: info.width,
+                height: info.height,
+            })
+        }
+        fn verify_new_output_directory(&self, path: &str) -> Result<(), ApiError> {
+            let p = Path::new(path);
+            if !p.is_absolute() {
+                return Err(ApiError::new(
+                    ErrorCode::InvalidArgument,
+                    "Output directory must be absolute",
+                ));
+            }
+            if p.exists() {
+                return Err(ApiError::new(
+                    ErrorCode::RevisionConflict,
+                    "Output directory already exists",
+                ));
+            }
+            Ok(())
+        }
+    }
+
+    let request: CardBundleRequest = serde_json::from_value(parameters).map_err(|e| {
+        ApiError::new(
+            ErrorCode::InvalidArgument,
+            format!("Invalid card bundle request: {e}"),
+        )
+    })?;
+    let store = infrastructure::card_projects::CardProjectFiles::open(card_project_root)?;
+    let prepared = card_bundle::prepare(&store, &HostCardBundleAssets { frame_required }, request)?;
+    Ok(prepared.cards.len())
+}

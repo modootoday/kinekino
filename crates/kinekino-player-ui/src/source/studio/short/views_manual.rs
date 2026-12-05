@@ -57,7 +57,7 @@ pub fn short_workspace() -> String {
           <span className="aw-muted">{{props.shortPresetSummary}}</span>
         </div>
         <div className="kk-studio-actions">
-          <button id="studioShortReviewOnly" className="aw-filter" aria-pressed={{props.shortReviewOnly}} tabIndex={{props.studioShortManualTab}} onClick={{() => setstudioShortReviewOnlyCount(p => p + 1)}}>검토용 산출물 확인 (review_artifact_only)</button>
+          <button id="studioShortReviewOnly" className="aw-filter" aria-pressed={{props.shortReviewOnly}} disabled={{props.noStudioShortManual}} tabIndex={{props.studioShortManualTab}} onClick={{() => setstudioShortReviewOnlyCount(p => p + 1)}}>검토용 산출물 확인 (review_artifact_only)</button>
           <button id="studioShortRenderRun" className="aw-button aw-button-primary" disabled={{props.shortRenderDisabled}} tabIndex={{props.shortRenderTab}} onClick={{() => setstudioShortRenderRunCount(p => p + 1)}}>숏폼 만들기 (Jobs)</button>
           <button id="studioShortTrackDisabled" className="aw-button aw-button-compact" disabled={{true}} tabIndex="-1" onClick={{() => setstudioShortTrackDisabledCount(p => p + 1)}}>피사체 추적 · 다중 클립 (미지원)</button>
         </div>

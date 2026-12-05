@@ -52,10 +52,13 @@ pub(super) fn apply<E: Engine>(
         }
         StudioFrameCommand::SendLockedToCrop => send_locked_to_crop(ctl),
         StudioFrameCommand::SnapSrcChanged(p) => {
-            ctl.view.studio.snapshot.crop.source_path = p.clone();
-            ctl.view.studio.snapshot.crop.source_sha256.clear();
-            ctl.view.studio.snapshot.crop.source_width = 0;
-            ctl.view.studio.snapshot.crop.source_height = 0;
+            let cr = &mut ctl.view.studio.snapshot.crop;
+            cr.source_path = p.clone();
+            cr.source_sha256.clear();
+            cr.source_width = 0;
+            cr.source_height = 0;
+            cr.source_bytes = 0;
+            cr.receipt = None;
         }
         StudioFrameCommand::BrowseSnapSrc => {
             return Some(browse_png(
@@ -99,7 +102,13 @@ pub(super) fn file_picked<E: Engine>(
             true
         }
         StudioFilePick::SnapshotSourceIn => {
-            ctl.view.studio.snapshot.crop.source_path = s;
+            let cr = &mut ctl.view.studio.snapshot.crop;
+            cr.source_path = s;
+            cr.source_sha256.clear();
+            cr.source_width = 0;
+            cr.source_height = 0;
+            cr.source_bytes = 0;
+            cr.receipt = None;
             inspect_snap_src(ctl);
             true
         }
@@ -371,8 +380,14 @@ pub(super) fn handle_png_inspected<E: Engine>(
             cr.notice_kind = "info";
         }
         Err(err) => {
-            ctl.view.studio.snapshot.crop.notice = format!("[{}] {}", err.code, err.message);
-            ctl.view.studio.snapshot.crop.notice_kind = "danger";
+            let cr = &mut ctl.view.studio.snapshot.crop;
+            cr.source_sha256.clear();
+            cr.source_width = 0;
+            cr.source_height = 0;
+            cr.source_bytes = 0;
+            cr.receipt = None;
+            cr.notice = format!("[{}] {}", err.code, err.message);
+            cr.notice_kind = "danger";
         }
     }
 }

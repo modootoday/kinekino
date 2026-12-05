@@ -428,7 +428,7 @@ impl StudioPort for FakeStudioPort {
         pr2_3::capture_frame(&mut self.0.lock().unwrap(), req)
     }
     fn inspect_png_source(&self, path: &str) -> Result<PngSourceInfo, StudioError> {
-        pr2_3::inspect_png_source(path)
+        pr2_3::inspect_png_source(&self.0.lock().unwrap(), path)
     }
     fn export_snapshot(
         &self,

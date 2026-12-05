@@ -359,37 +359,41 @@ pub(super) fn export_card_review_png(
     })
 }
 
+pub(super) fn export_cards_job_parameters(req: &ExportCardsJobRequest) -> Value {
+    let frames: Vec<Value> = req
+        .frames
+        .iter()
+        .map(|f| {
+            json!({
+                "artifact_id": f.artifact_id,
+                "path": f.path,
+                "png_sha256": f.png_sha256,
+            })
+        })
+        .collect();
+    json!({
+        "project": {
+            "document_id": req.document_id,
+            "publication_revision": req.publication_revision.to_string(),
+            "publication_sha256": req.publication_sha256,
+        },
+        "frames": frames,
+        "output_directory": req.output_directory,
+        "review_artifact_only": req.review_artifact_only,
+    })
+}
+
 pub(super) fn submit_export_cards(
     bridge: &StudioBridge,
     req: &ExportCardsJobRequest,
 ) -> Result<JobDetail, StudioError> {
-    let frames: Vec<Value> = req
-        .frames
-        .iter()
-        .map(|(aid, path, sha)| {
-            json!({
-                "artifact_id": aid,
-                "path": path,
-                "png_sha256": sha,
-            })
-        })
-        .collect();
     let data = bridge.call_job_host(
         "jobs.submit",
         None,
         Some(req.idempotency_key.clone()),
         json!({
             "operation": "production.export_cards",
-            "parameters": {
-                "project": {
-                    "document_id": req.document_id,
-                    "publication_revision": req.publication_revision.to_string(),
-                    "publication_sha256": req.publication_sha256,
-                },
-                "frames": frames,
-                "output_directory": req.output_directory,
-                "review_artifact_only": req.review_artifact_only,
-            }
+            "parameters": export_cards_job_parameters(req),
         }),
     )?;
     Ok(map_job_detail(&data))

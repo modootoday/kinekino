@@ -17,7 +17,7 @@ pub fn recommend_panel() -> String {
     format!(
         r#"<section id="studioShortRecPanel" className={{props.studioShortRecClass}} aria-label="하이라이트 추천 제안" aria-hidden={{props.noStudioShortRec}}>
   <div className="kk-studio-row">
-    <button id="studioShortRecRefresh" className="aw-button aw-button-compact" tabIndex={{props.studioShortRecTab}} onClick={{() => setstudioShortRecRefreshCount(p => p + 1)}}><span className="aw-icon aw-icon-refresh" aria-hidden="true"></span>제안 새로고침</button>
+    <button id="studioShortRecRefresh" className="aw-button aw-button-compact" disabled={{props.noStudioShortRec}} tabIndex={{props.studioShortRecTab}} onClick={{() => setstudioShortRecRefreshCount(p => p + 1)}}><span className="aw-icon aw-icon-refresh" aria-hidden="true"></span>제안 새로고침</button>
     <button id="studioShortRecRegenDisabled" className="aw-button aw-button-compact" disabled={{true}} tabIndex="-1" onClick={{() => setstudioShortRecRegenDisabledCount(p => p + 1)}}>다시 추천 (미지원)</button>
     <span className="aw-badge">{{props.shortRecReviewBadge}}</span>
   </div>
