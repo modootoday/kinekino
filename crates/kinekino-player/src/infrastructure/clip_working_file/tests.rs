@@ -87,9 +87,19 @@ fn working_file_drop_and_release_clean_up_without_unlinking_foreign_file() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
-    // 1. Direct drop cleans up temporary file.
+    // 1. Direct drop cleans up temporary file (and sealed bytes are readable via with_reader).
     let mut w1 = ClipWorkingFile::create(&dir, 4096, &Control).unwrap();
-    w1.seal(b"drop cleanup bytes", &Control).unwrap();
+    let facts = w1.seal(b"drop cleanup bytes", &Control).unwrap();
+    assert_eq!(facts.bytes, b"drop cleanup bytes".len() as u64);
+    let read_back = w1
+        .with_reader(|mut r| {
+            let mut buf = Vec::new();
+            r.read_to_end(&mut buf)
+                .map_err(kinekino_core::file_publication::io_error)?;
+            Ok(buf)
+        })
+        .unwrap();
+    assert_eq!(read_back, b"drop cleanup bytes");
     let p1 = w1.path().to_path_buf();
     assert!(p1.is_file());
     drop(w1);

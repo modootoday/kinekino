@@ -113,7 +113,7 @@ impl ClipWorkingFile {
         // READ | WRITE | DELETE; readers must share original write/delete access.
         // OPEN_REPARSE_POINT | DELETE_ON_CLOSE. Only this newly created object is removed.
         let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
+        options.read(true).write(true).create_new(true);
         apply_share_mode(&mut options, ShareMode::ReadOnly);
         apply_open_flags(
             &mut options,
