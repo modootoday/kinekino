@@ -40,7 +40,6 @@ fn hdr_filter_suffix(plan: HdrToneMapPlan<'_>) -> Result<String, ApiError> {
     let min = match plan.color_space {
         Some("bt2020nc") | Some("bt2020_ncl") | None | Some("unknown") | Some("unspecified")
         | Some("") => "bt2020nc",
-        Some("bt2020c") | Some("bt2020_cl") => "bt2020c",
         Some("bt709") => "bt709",
         _ => {
             return Err(ApiError::new(
@@ -238,5 +237,29 @@ mod tests {
                 "zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc:p=bt2020:t=linear:npl=100"
             )
         );
+    }
+
+    #[test]
+    fn hdr_tone_map_plan_rejects_bt2020c_matrix_as_unsupported() {
+        let source = Path::new("C:/private/hdr.mkv");
+        for transfer in ["smpte2084", "arib-std-b67"] {
+            for color_space in ["bt2020c", "bt2020_cl"] {
+                let err = arguments_with_hdr(
+                    source,
+                    "mov",
+                    Selection::FirstDecoded,
+                    None,
+                    1,
+                    Some(HdrToneMapPlan {
+                        transfer,
+                        primaries: Some("bt2020"),
+                        color_space: Some(color_space),
+                    }),
+                )
+                .unwrap_err();
+                assert_eq!(err.code, ErrorCode::Unsupported, "{transfer}/{color_space}");
+                assert!(err.message.contains("color matrix"), "{err:?}");
+            }
+        }
     }
 }

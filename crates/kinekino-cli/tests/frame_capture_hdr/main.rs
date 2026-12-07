@@ -235,4 +235,29 @@ fn pq_and_hlg_hdr_sources_are_detected_tonemapped_to_sdr_rgb24_png_with_explicit
         let frame = reader.next_frame(&mut pixels).unwrap();
         assert!(pixels[..frame.buffer_size()].iter().any(|&b| b != 0));
     }
+
+    let bt2020c_source = fixture.path("pq_bt2020c.mp4");
+    make_hdr_source(
+        &cap.ffmpeg,
+        &bt2020c_source,
+        "smpte2084",
+        Some("bt2020"),
+        Some("bt2020c"),
+    );
+    let bt2020c_out = fixture.path("pq_bt2020c.mp4.png");
+    let (code, response) = call(&request(
+        "production.capture_frame",
+        json!({
+            "source_path": bt2020c_source,
+            "source_pts_us": "250000",
+            "output_path": bt2020c_out
+        }),
+    ));
+    assert_eq!(code, Some(3), "pq_bt2020c: {response}");
+    assert_eq!(response["ok"], false, "pq_bt2020c: {response}");
+    assert_eq!(
+        response["error"]["code"], "unsupported",
+        "pq_bt2020c: {response}"
+    );
+    assert!(!bt2020c_out.exists(), "pq_bt2020c must not write output");
 }
