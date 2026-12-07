@@ -18,6 +18,7 @@ worker-ipc = ["dep:kinekino-source-host", "kinekino-source-host/worker-ipc"]
 
 [dependencies]
 anyhow.workspace = true
+kinekino-browser.workspace = true
 kinekino-player.workspace = true
 kinekino-jobs.workspace = true
 kinekino-process.workspace = true
