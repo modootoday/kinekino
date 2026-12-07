@@ -1,7 +1,7 @@
 use super::{process, seek::TimeBase};
 use crate::{
     application::api::{ApiError, ErrorCode},
-    domain::frame_capture::MAX_FRAME_PIXELS,
+    domain::frame_capture::{HdrClassification, MAX_FRAME_PIXELS, classify_color_metadata},
 };
 use serde_json::Value;
 use std::{path::Path, process::Command, time::Instant};
@@ -12,12 +12,29 @@ pub struct MediaInfo {
     pub height: u32,
     pub color_space: Option<String>,
     pub color_transfer: Option<String>,
+    pub color_primaries: Option<String>,
+    pub color_range: Option<String>,
+    pub pix_fmt: Option<String>,
+    pub has_dovi_side_data: bool,
     pub start: u64,
     pub time_base: TimeBase,
     end: u64,
 }
 impl MediaInfo {
-    pub fn validate(&self, pts: u64) -> Result<(), ApiError> {
+    pub fn hdr_classification(&self) -> HdrClassification {
+        classify_color_metadata(
+            self.color_space.as_deref(),
+            self.color_transfer.as_deref(),
+            self.color_primaries.as_deref(),
+            self.pix_fmt.as_deref(),
+        )
+    }
+
+    pub fn validate_with_hdr(
+        &self,
+        pts: u64,
+        hdr_tone_mapping_supported: bool,
+    ) -> Result<(), ApiError> {
         if self.width == 0
             || self.height == 0
             || u64::from(self.width) * u64::from(self.height) > MAX_FRAME_PIXELS
@@ -33,11 +50,14 @@ impl MediaInfo {
                 "Requested source PTS is outside probed source duration",
             ));
         }
-        if self
-            .color_transfer
-            .as_deref()
-            .is_some_and(|value| matches!(value, "smpte2084" | "arib-std-b67"))
-        {
+        let hdr = self.hdr_classification();
+        if self.has_dovi_side_data && !hdr.hdr_detected {
+            return Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "Dolby Vision without PQ/HLG base layer requires a dedicated tone-mapping adapter",
+            ));
+        }
+        if hdr.hdr_detected && !hdr_tone_mapping_supported {
             return Err(ApiError::new(
                 ErrorCode::Unsupported,
                 "HDR capture requires a verified tone-mapping adapter",
@@ -64,7 +84,7 @@ pub fn inspect(
             "-select_streams",
             "v:0",
             "-show_entries",
-            "stream=width,height,color_space,color_transfer,start_time,time_base:stream_side_data=rotation:format=duration,start_time",
+            "stream=width,height,color_space,color_transfer,color_primaries,color_range,pix_fmt,start_time,time_base:stream_side_data=rotation,side_data_type:format=duration,start_time",
             "-of",
             "json",
         ])
@@ -96,9 +116,16 @@ pub fn inspect(
         .unwrap_or(0);
     let duration = seconds_to_us(json["format"]["duration"].as_str().ok_or_else(failed)?)?;
     let end = start.checked_add(duration).ok_or_else(failed)?;
+    let side_data = stream["side_data_list"].as_array();
+    let has_dovi_side_data = side_data.is_some_and(|list| {
+        list.iter().any(|value| {
+            value["side_data_type"]
+                .as_str()
+                .is_some_and(|t| t == "DOVI configuration record")
+        })
+    });
     Ok(MediaInfo {
-        rotation: stream["side_data_list"]
-            .as_array()
+        rotation: side_data
             .and_then(|list| list.iter().find_map(|value| value["rotation"].as_i64()))
             .and_then(|value| value.try_into().ok()),
         width,
@@ -108,6 +135,10 @@ pub fn inspect(
         time_base: TimeBase::parse(stream["time_base"].as_str().ok_or_else(failed)?)?,
         color_space: stream["color_space"].as_str().map(str::to_owned),
         color_transfer: stream["color_transfer"].as_str().map(str::to_owned),
+        color_primaries: stream["color_primaries"].as_str().map(str::to_owned),
+        color_range: stream["color_range"].as_str().map(str::to_owned),
+        pix_fmt: stream["pix_fmt"].as_str().map(str::to_owned),
+        has_dovi_side_data,
     })
 }
 
@@ -173,4 +204,39 @@ fn failed() -> ApiError {
         ErrorCode::EngineFailed,
         "Cannot verify source timing or frame metadata",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(transfer: Option<&str>, dovi: bool) -> MediaInfo {
+        MediaInfo {
+            rotation: None,
+            width: 1920,
+            height: 1080,
+            color_space: Some("bt2020nc".into()),
+            color_transfer: transfer.map(str::to_owned),
+            color_primaries: Some("bt2020".into()),
+            color_range: Some("tv".into()),
+            pix_fmt: Some("yuv420p10le".into()),
+            has_dovi_side_data: dovi,
+            start: 0,
+            time_base: TimeBase::parse("1/1000").unwrap(),
+            end: 2_000_000,
+        }
+    }
+
+    #[test]
+    fn validate_with_hdr_gates_pq_hlg_and_dovi_profile5() {
+        for transfer in ["smpte2084", "arib-std-b67"] {
+            let hdr = info(Some(transfer), false);
+            assert!(hdr.validate_with_hdr(500_000, true).is_ok());
+            let err = hdr.validate_with_hdr(500_000, false).unwrap_err();
+            assert_eq!(err.code, ErrorCode::Unsupported);
+        }
+        let dovi_only = info(None, true);
+        let err = dovi_only.validate_with_hdr(500_000, true).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Unsupported);
+    }
 }

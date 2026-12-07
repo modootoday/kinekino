@@ -6,6 +6,51 @@ pub const MAX_FRAME_PIXELS: u64 = 3840 * 2160;
 pub const MAX_FRAME_PNG_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_CAPTURE_TIMEOUT_MS: u64 = 120_000;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HdrKind {
+    None,
+    Pq,
+    Hlg,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HdrClassification {
+    pub hdr_detected: bool,
+    pub hdr_kind: HdrKind,
+    pub hdr_format: Option<&'static str>,
+    pub wide_gamut_or_10bit: bool,
+}
+
+pub fn classify_color_metadata(
+    color_space: Option<&str>,
+    color_transfer: Option<&str>,
+    color_primaries: Option<&str>,
+    pix_fmt: Option<&str>,
+) -> HdrClassification {
+    let (hdr_detected, hdr_kind, hdr_format) = match color_transfer {
+        Some("smpte2084") => (true, HdrKind::Pq, Some("pq_smpte2084")),
+        Some("arib-std-b67") => (true, HdrKind::Hlg, Some("hlg_arib_std_b67")),
+        _ => (false, HdrKind::None, None),
+    };
+    let is_bt2020_space = matches!(
+        color_space,
+        Some("bt2020nc" | "bt2020c" | "bt2020_ncl" | "bt2020_cl")
+    );
+    let is_bt2020_primaries = color_primaries == Some("bt2020");
+    let is_high_bit_depth = pix_fmt.is_some_and(|fmt| {
+        fmt.contains("10") || fmt.contains("12") || fmt.contains("16") || fmt.contains("p010")
+    });
+    HdrClassification {
+        hdr_detected,
+        hdr_kind,
+        hdr_format,
+        wide_gamut_or_10bit: hdr_detected
+            || is_bt2020_space
+            || is_bt2020_primaries
+            || is_high_bit_depth,
+    }
+}
+
 pub fn is_absolute_local_path(path: &str) -> bool {
     if path.contains('\0')
         || path.starts_with("//")
@@ -95,5 +140,48 @@ mod tests {
         request.source_path = base.join("local.mp4").to_string_lossy().into();
         request.output_path = base.join("output.jpg").to_string_lossy().into();
         assert!(request.validate().is_err());
+    }
+
+    #[test]
+    fn classifies_pq_hlg_bt2020_10bit_and_sdr_metadata() {
+        let pq = classify_color_metadata(
+            Some("bt2020nc"),
+            Some("smpte2084"),
+            Some("bt2020"),
+            Some("yuv420p10le"),
+        );
+        assert!(pq.hdr_detected);
+        assert_eq!(pq.hdr_kind, HdrKind::Pq);
+        assert_eq!(pq.hdr_format, Some("pq_smpte2084"));
+        assert!(pq.wide_gamut_or_10bit);
+
+        let hlg = classify_color_metadata(
+            Some("bt2020nc"),
+            Some("arib-std-b67"),
+            Some("bt2020"),
+            Some("p010le"),
+        );
+        assert!(hlg.hdr_detected);
+        assert_eq!(hlg.hdr_kind, HdrKind::Hlg);
+        assert_eq!(hlg.hdr_format, Some("hlg_arib_std_b67"));
+        assert!(hlg.wide_gamut_or_10bit);
+
+        let wide_sdr = classify_color_metadata(
+            Some("bt2020nc"),
+            Some("bt709"),
+            Some("bt2020"),
+            Some("yuv420p10le"),
+        );
+        assert!(!wide_sdr.hdr_detected);
+        assert_eq!(wide_sdr.hdr_kind, HdrKind::None);
+        assert_eq!(wide_sdr.hdr_format, None);
+        assert!(wide_sdr.wide_gamut_or_10bit);
+
+        let sdr =
+            classify_color_metadata(Some("bt709"), Some("bt709"), Some("bt709"), Some("yuv420p"));
+        assert!(!sdr.hdr_detected);
+        assert_eq!(sdr.hdr_kind, HdrKind::None);
+        assert_eq!(sdr.hdr_format, None);
+        assert!(!sdr.wide_gamut_or_10bit);
     }
 }

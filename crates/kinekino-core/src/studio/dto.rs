@@ -152,6 +152,8 @@ pub struct StudioCapabilities {
     pub proposals_list: bool,
     pub proposals_export_subtitles: bool,
     pub frame_capture: bool,
+    #[serde(default)]
+    pub frame_capture_hdr_tonemap: bool,
     pub snapshot_export: bool,
     pub clip_projects: bool,
     pub clip_sources_inspect: bool,

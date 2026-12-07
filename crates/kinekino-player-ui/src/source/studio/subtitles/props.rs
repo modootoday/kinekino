@@ -121,7 +121,7 @@ pub fn insert_props(
     out.insert(
         "subInspCapAssIn".into(),
         t(if caps.subtitles_ass_input {
-            "지원"
+            "지원 (loss 확인)"
         } else {
             "output_only (capabilities)"
         }),

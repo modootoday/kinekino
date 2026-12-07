@@ -75,6 +75,16 @@ pub struct CapturedFrameReceipt {
     pub output_sha256: Option<String>,
     pub color_space: Option<String>,
     pub color_transfer: Option<String>,
+    #[serde(default)]
+    pub color_primaries: Option<String>,
+    #[serde(default)]
+    pub hdr_detected: bool,
+    #[serde(default)]
+    pub hdr_format: Option<String>,
+    #[serde(default)]
+    pub tone_mapping_applied: bool,
+    #[serde(default)]
+    pub tone_mapping_algorithm: Option<String>,
     pub subtitle_mode: String,
     pub limitations: Vec<String>,
 }

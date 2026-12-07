@@ -280,10 +280,15 @@ fn unconfigured_roots_reject_clip_card_batch_and_direct_render_with_unsupported(
 }
 
 #[test]
-fn capabilities_and_snapshot_export_enforce_hdr_unsupported_sha_pin_and_no_overwrite() {
+fn capabilities_and_snapshot_export_enforce_hdr_capability_sha_pin_and_no_overwrite() {
     let caps = kinekino_host::execute_with_args(&[], req("capabilities", None, json!({})));
     assert_eq!(caps["ok"], true);
-    assert_eq!(caps["data"]["frame_capture"]["hdr"], "unsupported");
+    let expected_hdr = if caps["data"]["frame_capture"]["dependency"]["hdr_tone_mapping"] == true {
+        "tone_map_to_sdr"
+    } else {
+        "unsupported"
+    };
+    assert_eq!(caps["data"]["frame_capture"]["hdr"], expected_hdr);
     assert_eq!(caps["data"]["frame_capture"]["overwrite"], false);
     assert_eq!(caps["data"]["snapshot_export"]["available"], true);
     assert_eq!(caps["data"]["snapshot_export"]["overwrite"], false);

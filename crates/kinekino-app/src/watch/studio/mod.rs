@@ -238,6 +238,9 @@ impl StudioPort for StudioBridge {
             frame_capture: data["frame_capture"]["dependency"]["available"]
                 .as_bool()
                 .unwrap_or(false),
+            frame_capture_hdr_tonemap: data["frame_capture"]["dependency"]["hdr_tone_mapping"]
+                .as_bool()
+                .unwrap_or(false),
             snapshot_export: data["snapshot_export"]["available"]
                 .as_bool()
                 .unwrap_or(false),

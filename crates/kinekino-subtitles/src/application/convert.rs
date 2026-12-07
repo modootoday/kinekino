@@ -35,7 +35,7 @@ pub fn execute(storage: &impl SubtitleStorage, payload: &Value) -> Result<Value,
     let request: ConvertSubtitles = serde_json::from_value(payload.clone()).map_err(|_| {
         ApiError::new(
             ErrorCode::InvalidArgument,
-            "Expected SRT/VTT conversion payload with explicit formats and paths",
+            "Expected SRT/VTT/ASS conversion payload with explicit formats and paths",
         )
     })?;
     execute_transform(storage, request, Ok)
