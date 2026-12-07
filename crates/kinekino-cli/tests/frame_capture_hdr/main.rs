@@ -90,10 +90,20 @@ fn make_hdr_source(
     primaries: Option<&str>,
     colorspace: Option<&str>,
 ) {
+    let mut setparams = format!("range=tv:color_trc={transfer}");
+    if let Some(primaries) = primaries {
+        setparams.push_str(&format!(":color_primaries={primaries}"));
+    }
+    if let Some(colorspace) = colorspace {
+        setparams.push_str(&format!(":colorspace={colorspace}"));
+    }
+    let filter = format!("format=yuv420p10le,setparams={setparams}");
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-v", "error", "-nostdin", "-f", "lavfi", "-i"])
         .arg("testsrc2=size=96x64:rate=12:duration=1")
         .args([
+            "-vf",
+            &filter,
             "-an",
             "-c:v",
             "libx264",
