@@ -3284,6 +3284,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "http",
+ "image",
  "kinekino-core",
  "kinekino-platform",
  "kinekino-plugin-sdk",
