@@ -39,11 +39,18 @@ fn set_doc_viewport(doc: &mut InteractiveDocument, width: u32, height: u32) -> V
     vp
 }
 
-fn cycle_focus_at_viewport(view: &View, width: u32, height: u32, label: &str) {
-    let (_, mut doc) = Session::mount(view).unwrap();
+fn mount_at_viewport(width: u32, height: u32) -> (InteractiveDocument, Viewport) {
+    let mut base_view = View::default();
+    base_view.studio.open = true;
+    let (_, mut doc) = Session::mount(&base_view).unwrap();
     let vp = set_doc_viewport(&mut doc, width, height);
+    (doc, vp)
+}
+
+fn cycle_focus_on_doc(doc: &mut InteractiveDocument, vp: &Viewport, view: &View, label: &str) {
+    doc.renderer.document.clear_focus();
     doc.update_module_props(meari_props(view)).unwrap();
-    doc.renderer.rasterize(&vp).unwrap();
+    doc.renderer.rasterize(vp).unwrap();
     {
         let base = &*doc.renderer.document;
         if let Ok(Some(slot)) = base.query_selector(".aw-workspace-slot") {
@@ -56,14 +63,14 @@ fn cycle_focus_at_viewport(view: &View, width: u32, height: u32, label: &str) {
             );
         }
     }
-    assert_accesskit_valid(&doc, label, "initial");
+    assert_accesskit_valid(doc, label, "initial");
     for i in 1..=28 {
         doc.renderer.document.focus_next_node();
-        assert_accesskit_valid(&doc, label, &format!("Tab {i}"));
+        assert_accesskit_valid(doc, label, &format!("Tab {i}"));
     }
     for i in 1..=28 {
         doc.renderer.document.focus_prev_node();
-        assert_accesskit_valid(&doc, label, &format!("Shift+Tab {i}"));
+        assert_accesskit_valid(doc, label, &format!("Shift+Tab {i}"));
     }
 }
 
@@ -147,75 +154,209 @@ fn viewing_and_studio_switch_preserves_media_and_gates_tabindex() {
     assert_eq!(c.view.position, 42.0);
 }
 
-#[test]
-fn studio_accesskit_focus_valid_across_three_resolutions_and_narrow_drawer() {
-    use kinekino_core::studio::{ProjectionTab, ShortTab, SnapshotTab, SubtitleTab};
+fn run_workspaces(w: u32, h: u32, workspaces: &[StudioWorkspace]) {
+    let (mut doc, vp) = mount_at_viewport(w, h);
+    for &ws in workspaces {
+        let mut v = View::default();
+        v.studio.open = true;
+        v.studio.workspace = ws;
+        v.studio.inspector_open = false;
+        cycle_focus_on_doc(&mut doc, &vp, &v, &format!("{ws:?}@{w}x{h}-closed"));
 
-    for (w, h) in [(960, 540), (1280, 720), (1920, 1080)] {
-        for ws in [
-            StudioWorkspace::Overview,
-            StudioWorkspace::Subtitles,
-            StudioWorkspace::Subject,
-            StudioWorkspace::Snapshot,
-            StudioWorkspace::Short,
-            StudioWorkspace::Cards,
-            StudioWorkspace::Asset2d,
-            StudioWorkspace::Projection,
-            StudioWorkspace::Queue,
-            StudioWorkspace::Models,
-            StudioWorkspace::Export,
-        ] {
-            let mut v = View::default();
-            v.studio.open = true;
-            v.studio.workspace = ws;
-            v.studio.inspector_open = false;
-            cycle_focus_at_viewport(&v, w, h, &format!("{ws:?}@{w}x{h}-closed"));
-
-            v.studio.inspector_open = true;
-            cycle_focus_at_viewport(&v, w, h, &format!("{ws:?}@{w}x{h}-open"));
-        }
-        for sub_tab in SubtitleTab::ALL {
-            let mut v = View::default();
-            v.studio.open = true;
-            v.studio.workspace = StudioWorkspace::Subtitles;
-            v.studio.subtitles.tab = sub_tab;
-            v.studio.inspector_open = false;
-            cycle_focus_at_viewport(&v, w, h, &format!("Sub({sub_tab:?})@{w}x{h}-closed"));
-            v.studio.inspector_open = true;
-            cycle_focus_at_viewport(&v, w, h, &format!("Sub({sub_tab:?})@{w}x{h}-open"));
-        }
-        for snap_tab in SnapshotTab::ALL {
-            let mut v = View::default();
-            v.studio.open = true;
-            v.studio.workspace = StudioWorkspace::Snapshot;
-            v.studio.snapshot.tab = snap_tab;
-            v.studio.inspector_open = false;
-            cycle_focus_at_viewport(&v, w, h, &format!("Snap({snap_tab:?})@{w}x{h}-closed"));
-            v.studio.inspector_open = true;
-            cycle_focus_at_viewport(&v, w, h, &format!("Snap({snap_tab:?})@{w}x{h}-open"));
-        }
-        for short_tab in ShortTab::ALL {
-            let mut v = View::default();
-            v.studio.open = true;
-            v.studio.workspace = StudioWorkspace::Short;
-            v.studio.short.tab = short_tab;
-            v.studio.inspector_open = false;
-            cycle_focus_at_viewport(&v, w, h, &format!("Short({short_tab:?})@{w}x{h}-closed"));
-            v.studio.inspector_open = true;
-            cycle_focus_at_viewport(&v, w, h, &format!("Short({short_tab:?})@{w}x{h}-open"));
-        }
-        for proj_tab in ProjectionTab::ALL {
-            let mut v = View::default();
-            v.studio.open = true;
-            v.studio.workspace = StudioWorkspace::Projection;
-            v.studio.projection.tab = proj_tab;
-            v.studio.inspector_open = false;
-            cycle_focus_at_viewport(&v, w, h, &format!("Proj({proj_tab:?})@{w}x{h}-closed"));
-            v.studio.inspector_open = true;
-            cycle_focus_at_viewport(&v, w, h, &format!("Proj({proj_tab:?})@{w}x{h}-open"));
-        }
+        v.studio.inspector_open = true;
+        cycle_focus_on_doc(&mut doc, &vp, &v, &format!("{ws:?}@{w}x{h}-open"));
     }
 }
+
+fn run_subtitle_tabs(w: u32, h: u32, first_half: bool) {
+    use kinekino_core::studio::SubtitleTab;
+
+    let mid = SubtitleTab::ALL.len() / 2;
+    let tabs = if first_half {
+        &SubtitleTab::ALL[..mid]
+    } else {
+        &SubtitleTab::ALL[mid..]
+    };
+    let (mut doc, vp) = mount_at_viewport(w, h);
+    for &sub_tab in tabs {
+        let mut v = View::default();
+        v.studio.open = true;
+        v.studio.workspace = StudioWorkspace::Subtitles;
+        v.studio.subtitles.tab = sub_tab;
+        v.studio.inspector_open = false;
+        cycle_focus_on_doc(
+            &mut doc,
+            &vp,
+            &v,
+            &format!("Sub({sub_tab:?})@{w}x{h}-closed"),
+        );
+        v.studio.inspector_open = true;
+        cycle_focus_on_doc(&mut doc, &vp, &v, &format!("Sub({sub_tab:?})@{w}x{h}-open"));
+    }
+}
+
+fn run_snapshot_tabs(w: u32, h: u32) {
+    use kinekino_core::studio::SnapshotTab;
+
+    let (mut doc, vp) = mount_at_viewport(w, h);
+    for snap_tab in SnapshotTab::ALL {
+        let mut v = View::default();
+        v.studio.open = true;
+        v.studio.workspace = StudioWorkspace::Snapshot;
+        v.studio.snapshot.tab = snap_tab;
+        v.studio.inspector_open = false;
+        cycle_focus_on_doc(
+            &mut doc,
+            &vp,
+            &v,
+            &format!("Snap({snap_tab:?})@{w}x{h}-closed"),
+        );
+        v.studio.inspector_open = true;
+        cycle_focus_on_doc(
+            &mut doc,
+            &vp,
+            &v,
+            &format!("Snap({snap_tab:?})@{w}x{h}-open"),
+        );
+    }
+}
+
+fn run_short_tabs(w: u32, h: u32) {
+    use kinekino_core::studio::ShortTab;
+
+    let (mut doc, vp) = mount_at_viewport(w, h);
+    for short_tab in ShortTab::ALL {
+        let mut v = View::default();
+        v.studio.open = true;
+        v.studio.workspace = StudioWorkspace::Short;
+        v.studio.short.tab = short_tab;
+        v.studio.inspector_open = false;
+        cycle_focus_on_doc(
+            &mut doc,
+            &vp,
+            &v,
+            &format!("Short({short_tab:?})@{w}x{h}-closed"),
+        );
+        v.studio.inspector_open = true;
+        cycle_focus_on_doc(
+            &mut doc,
+            &vp,
+            &v,
+            &format!("Short({short_tab:?})@{w}x{h}-open"),
+        );
+    }
+}
+
+fn run_projection_tabs(w: u32, h: u32) {
+    use kinekino_core::studio::ProjectionTab;
+
+    let (mut doc, vp) = mount_at_viewport(w, h);
+    for proj_tab in ProjectionTab::ALL {
+        let mut v = View::default();
+        v.studio.open = true;
+        v.studio.workspace = StudioWorkspace::Projection;
+        v.studio.projection.tab = proj_tab;
+        v.studio.inspector_open = false;
+        cycle_focus_on_doc(
+            &mut doc,
+            &vp,
+            &v,
+            &format!("Proj({proj_tab:?})@{w}x{h}-closed"),
+        );
+        v.studio.inspector_open = true;
+        cycle_focus_on_doc(
+            &mut doc,
+            &vp,
+            &v,
+            &format!("Proj({proj_tab:?})@{w}x{h}-open"),
+        );
+    }
+}
+
+macro_rules! studio_focus_resolution_tests {
+    ($mod_name:ident, $w:expr, $h:expr) => {
+        mod $mod_name {
+            use super::*;
+
+            #[test]
+            fn workspaces_core() {
+                run_workspaces(
+                    $w,
+                    $h,
+                    &[
+                        StudioWorkspace::Overview,
+                        StudioWorkspace::Subtitles,
+                        StudioWorkspace::Subject,
+                    ],
+                );
+            }
+
+            #[test]
+            fn workspaces_media() {
+                run_workspaces(
+                    $w,
+                    $h,
+                    &[
+                        StudioWorkspace::Snapshot,
+                        StudioWorkspace::Short,
+                        StudioWorkspace::Cards,
+                    ],
+                );
+            }
+
+            #[test]
+            fn workspaces_layers() {
+                run_workspaces(
+                    $w,
+                    $h,
+                    &[StudioWorkspace::Asset2d, StudioWorkspace::Projection],
+                );
+            }
+
+            #[test]
+            fn workspaces_ops() {
+                run_workspaces(
+                    $w,
+                    $h,
+                    &[
+                        StudioWorkspace::Queue,
+                        StudioWorkspace::Models,
+                        StudioWorkspace::Export,
+                    ],
+                );
+            }
+
+            #[test]
+            fn subtabs_subtitles_first() {
+                run_subtitle_tabs($w, $h, true);
+            }
+
+            #[test]
+            fn subtabs_subtitles_second() {
+                run_subtitle_tabs($w, $h, false);
+            }
+
+            #[test]
+            fn subtabs_snapshot() {
+                run_snapshot_tabs($w, $h);
+            }
+
+            #[test]
+            fn subtabs_short() {
+                run_short_tabs($w, $h);
+            }
+
+            #[test]
+            fn subtabs_projection() {
+                run_projection_tabs($w, $h);
+            }
+        }
+    };
+}
+
+studio_focus_resolution_tests!(res_960x540, 960, 540);
+studio_focus_resolution_tests!(res_1280x720, 1280, 720);
+studio_focus_resolution_tests!(res_1920x1080, 1920, 1080);
 
 #[test]
 fn studio_inactive_inputs_keep_tabindex_minus_one_and_no_display_none_ancestor() {
