@@ -16,10 +16,8 @@ mod job_host;
 #[cfg(windows)]
 #[path = "native_host.rs"]
 mod native_host;
-#[cfg(windows)]
 #[path = "playback_host.rs"]
 mod playback_host;
-#[cfg(windows)]
 #[path = "provider_host.rs"]
 mod provider_host;
 #[path = "review_host.rs"]

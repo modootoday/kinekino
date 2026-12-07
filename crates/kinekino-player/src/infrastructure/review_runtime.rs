@@ -143,7 +143,7 @@ mod tests {
         ));
         std::fs::create_dir(&root).unwrap();
         // Inert bytes exercise pin custody only. No PE/engine execution is claimed.
-        let executable = root.join("mpv.exe");
+        let executable = root.join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(
             &executable,
             b"inert resource custody fixture; never executed",

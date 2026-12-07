@@ -209,3 +209,219 @@ fn serve_review_rejects_missing_or_tampered_config_with_structured_error() {
     assert_eq!(response["ok"], false, "{response}");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn serve_provider_runs_on_all_oses_and_reports_unavailable_browser_cleanly_on_eof() {
+    let base = std::env::temp_dir().join(format!("kk-prov-host-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (job_root, catalog_root, profile_root) = (
+        base.join("jobs"),
+        base.join("catalog"),
+        base.join("profile"),
+    );
+    std::fs::create_dir_all(&job_root).unwrap();
+    std::fs::create_dir_all(&catalog_root).unwrap();
+    std::fs::create_dir_all(&profile_root).unwrap();
+    let nonexistent_chrome = base.join("absent-chrome-binary");
+
+    let mut host = bin()
+        .args(["--serve-provider", "--job-root"])
+        .arg(&job_root)
+        .arg("--catalog-root")
+        .arg(&catalog_root)
+        .arg("--browser-profile-root")
+        .arg(&profile_root)
+        .env("KINEKINO_CHROME_PATH", &nonexistent_chrome)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut lines = BufReader::new(host.stdout.take().unwrap()).lines();
+    let ready_line = match lines.next() {
+        Some(Ok(line)) => line,
+        other => {
+            let mut err = String::new();
+            let _ = std::io::Read::read_to_string(&mut host.stderr.take().unwrap(), &mut err);
+            let status = host.wait().unwrap();
+            panic!("provider host did not emit ready ({other:?}); status={status}; stderr={err}");
+        }
+    };
+    let ready: Value = serde_json::from_str(&ready_line).unwrap();
+    assert_eq!(ready["event"], "provider_host_ready", "{ready}");
+    let endpoint = ready["endpoint"].as_str().unwrap().to_owned();
+
+    let caps = call(
+        &["--endpoint", &endpoint],
+        &json!({"command":"capabilities","context":{"api_version":"1","request_id":"prov-caps"},"payload":{}}),
+    );
+    assert_eq!(caps["ok"], true, "{caps}");
+    assert_eq!(
+        caps["data"]["catalog"]["live_read_available"], false,
+        "{caps}"
+    );
+    assert_eq!(
+        caps["data"]["jobs"]["execution_host_available"], true,
+        "{caps}"
+    );
+
+    drop(host.stdin.take());
+    let tail = lines
+        .next()
+        .transpose()
+        .unwrap()
+        .expect("provider host must emit stop or structured error line");
+    let tail_json: Value = serde_json::from_str(&tail).unwrap();
+    let status = host.wait().unwrap();
+
+    if std::env::consts::OS == "windows" {
+        if status.success() {
+            assert_eq!(tail_json["event"], "provider_host_stopped", "{tail_json}");
+        } else {
+            assert_eq!(tail_json["ok"], false, "{tail_json}");
+        }
+    } else {
+        assert_eq!(status.code(), Some(3), "tail={tail_json}");
+        assert_eq!(tail_json["ok"], false, "{tail_json}");
+        assert_eq!(tail_json["error"]["code"], "unsupported", "{tail_json}");
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn serve_playback_runs_on_all_oses_verifies_native_pin_and_stops_cleanly() {
+    let base = std::env::temp_dir().join(format!("kk-play-host-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (job_root, catalog_root, profile_root) = (
+        base.join("jobs"),
+        base.join("catalog"),
+        base.join("profile"),
+    );
+    std::fs::create_dir_all(&job_root).unwrap();
+    std::fs::create_dir_all(&catalog_root).unwrap();
+    std::fs::create_dir_all(&profile_root).unwrap();
+
+    let mpv = base.join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
+    std::fs::write(&mpv, b"synthetic mpv binary for host pin verification").unwrap();
+    let mpv_sha = sha256_hex(&mpv);
+    let nonexistent_chrome = base.join("absent-chrome-binary");
+
+    let mut host = bin()
+        .args(["--serve-playback", "--job-root"])
+        .arg(&job_root)
+        .arg("--catalog-root")
+        .arg(&catalog_root)
+        .arg("--browser-profile-root")
+        .arg(&profile_root)
+        .arg("--mpv-executable")
+        .arg(&mpv)
+        .arg("--mpv-sha256")
+        .arg(&mpv_sha)
+        .env("KINEKINO_CHROME_PATH", &nonexistent_chrome)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut lines = BufReader::new(host.stdout.take().unwrap()).lines();
+    let ready_line = match lines.next() {
+        Some(Ok(line)) => line,
+        other => {
+            let mut err = String::new();
+            let _ = std::io::Read::read_to_string(&mut host.stderr.take().unwrap(), &mut err);
+            let status = host.wait().unwrap();
+            panic!("playback host did not emit ready ({other:?}); status={status}; stderr={err}");
+        }
+    };
+    let ready: Value = serde_json::from_str(&ready_line).unwrap();
+    assert_eq!(ready["event"], "playback_host_ready", "{ready}");
+    assert_eq!(ready["engine_sha256"], mpv_sha, "{ready}");
+    assert_eq!(ready["playback_verified"], false, "{ready}");
+    let endpoint = ready["endpoint"].as_str().unwrap().to_owned();
+
+    let caps = call(
+        &["--endpoint", &endpoint],
+        &json!({"command":"capabilities","context":{"api_version":"1","request_id":"pb-caps"},"payload":{}}),
+    );
+    assert_eq!(caps["ok"], true, "{caps}");
+    assert_eq!(
+        caps["data"]["jobs"]["execution_host_available"], true,
+        "{caps}"
+    );
+
+    let engine = call(
+        &["--endpoint", &endpoint],
+        &json!({"command":"playback.engine","context":{"api_version":"1","request_id":"pb-eng"},"payload":{}}),
+    );
+    assert_eq!(engine["ok"], false, "{engine}");
+    assert_eq!(engine["error"]["code"], "not_found", "{engine}");
+
+    drop(host.stdin.take());
+    let tail = lines
+        .next()
+        .transpose()
+        .unwrap()
+        .expect("playback host must emit stop or structured error line");
+    let tail_json: Value = serde_json::from_str(&tail).unwrap();
+    let status = host.wait().unwrap();
+
+    if std::env::consts::OS == "windows" {
+        if status.success() {
+            assert_eq!(tail_json["event"], "playback_host_stopped", "{tail_json}");
+        } else {
+            assert_eq!(tail_json["ok"], false, "{tail_json}");
+        }
+    } else {
+        assert_eq!(status.code(), Some(3), "tail={tail_json}");
+        assert_eq!(tail_json["ok"], false, "{tail_json}");
+        assert_eq!(tail_json["error"]["code"], "unsupported", "{tail_json}");
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn serve_provider_and_playback_reject_invalid_args_with_structured_error() {
+    for mode in ["--serve-provider", "--serve-playback"] {
+        let output = bin().arg(mode).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "mode={mode}");
+        let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(response["ok"], false, "{response}");
+        assert_eq!(response["error"]["code"], "invalid_argument", "{response}");
+    }
+
+    let base = std::env::temp_dir().join(format!("kk-host-invalid-args-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("profile")).unwrap();
+    let overlap = bin()
+        .args(["--serve-provider", "--job-root"])
+        .arg(&base)
+        .arg("--catalog-root")
+        .arg(&base)
+        .arg("--browser-profile-root")
+        .arg(base.join("profile"))
+        .output()
+        .unwrap();
+    assert_eq!(overlap.status.code(), Some(2));
+    let response: Value = serde_json::from_slice(&overlap.stdout).unwrap();
+    assert_eq!(response["error"]["code"], "invalid_argument", "{response}");
+
+    let bad_sha = bin()
+        .args(["--serve-playback", "--job-root"])
+        .arg(base.join("jobs"))
+        .arg("--catalog-root")
+        .arg(base.join("catalog"))
+        .arg("--browser-profile-root")
+        .arg(base.join("profile"))
+        .args(["--mpv-executable", "relative-mpv", "--mpv-sha256", "bad"])
+        .output()
+        .unwrap();
+    assert_eq!(bad_sha.status.code(), Some(2));
+    let response: Value = serde_json::from_slice(&bad_sha.stdout).unwrap();
+    assert_eq!(response["error"]["code"], "invalid_argument", "{response}");
+
+    let _ = std::fs::remove_dir_all(&base);
+}

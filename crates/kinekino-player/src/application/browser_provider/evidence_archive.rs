@@ -15,6 +15,19 @@ pub(super) struct BrowserEvidenceArchive {
 pub trait BrowserEvidenceClock: Send + Sync {
     fn now_ms(&self) -> DecimalU64;
 }
+
+pub struct BrowserSystemClock;
+impl BrowserEvidenceClock for BrowserSystemClock {
+    fn now_ms(&self) -> DecimalU64 {
+        DecimalU64(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+                .min(u64::MAX as u128) as u64,
+        )
+    }
+}
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum ObservationEndReason {

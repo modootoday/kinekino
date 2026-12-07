@@ -1,12 +1,19 @@
 use crate::{
     application::{
         api::{ApiError, ErrorCode},
-        browser_provider::{BrowserCatalogJobs, BrowserEpisodeResolveJobs, BrowserHostState},
-        catalog::{CatalogArchive, CatalogCaptureService},
+        browser_provider::{
+            BrowserCatalogJobs, BrowserEpisodeResolveJobs, BrowserHostState, BrowserProviderOwner,
+            BrowserProviderPort, BrowserSystemClock,
+        },
+        catalog::{CatalogArchive, CatalogCaptureService, CatalogParser},
+        download::{DownloadHostFactory, download_registry},
         jobs::{JobExecutor, JobsApi},
     },
-    infrastructure::{browser_provider, catalog, immutable_storage_paths as paths, jobs},
+    infrastructure::{
+        catalog, immutable_storage_paths as paths, jobs, protocol_provider::ProtocolBrowserHost,
+    },
 };
+use kinekino_core::port::browser_protocol::BrowserSessionFactory;
 use kinekino_jobs::infrastructure::{
     JobHostOwner, RetainingWorkerHost, ShutdownReceipt, WorkerHost,
 };
@@ -21,9 +28,34 @@ use std::{
 mod shutdown;
 pub use shutdown::{PendingProviderHost, ProviderShutdownComplete, ProviderShutdownOutcome};
 
+pub struct RetainedBrowserHandle {
+    port: Arc<dyn BrowserProviderPort>,
+    owner: Arc<dyn BrowserProviderOwner>,
+    _keepalive: Box<dyn Send + Sync>,
+}
+impl RetainedBrowserHandle {
+    pub fn new<T: Send + Sync + 'static>(
+        port: Arc<dyn BrowserProviderPort>,
+        owner: Arc<dyn BrowserProviderOwner>,
+        keepalive: T,
+    ) -> Self {
+        Self {
+            port,
+            owner,
+            _keepalive: Box::new(keepalive),
+        }
+    }
+    pub fn port(&self) -> Arc<dyn BrowserProviderPort> {
+        Arc::clone(&self.port)
+    }
+    pub fn owner(&self) -> Arc<dyn BrowserProviderOwner> {
+        Arc::clone(&self.owner)
+    }
+}
+
 pub struct ProviderJobsHost<W: JobHostOwner = WorkerHost> {
     jobs: Option<W>,
-    browser: browser_provider::BrowserHost,
+    browser: RetainedBrowserHandle,
     files: Arc<catalog::CatalogFiles>,
     _profile_guards: Vec<File>,
     _profile_lock: File,
@@ -64,7 +96,7 @@ impl<W: JobHostOwner> ProviderStartFailure<W> {
         let (error, owner) = self.into_parts();
         (error, owner.map(|owner| owner.begin_shutdown(deadline)))
     }
-    fn into_legacy_error(self) -> ApiError {
+    pub(crate) fn into_legacy_error(self) -> ApiError {
         self.error
     }
 }
@@ -76,7 +108,7 @@ pub struct ProviderShutdownReceipt {
 impl<W: JobHostOwner> ProviderJobsHost<W> {
     fn admit_download(
         &mut self,
-        factory: &dyn super::download::DownloadHostFactory,
+        factory: &dyn DownloadHostFactory,
     ) -> Result<Arc<dyn crate::application::download::DownloadPreparation>, ApiError> {
         if self.download_admission_panic.is_some() {
             return Err(ApiError::new(
@@ -97,12 +129,37 @@ impl<W: JobHostOwner> ProviderJobsHost<W> {
             }
         }
     }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn start_with_browser(
+        job_root: &Path,
+        catalog_root: &Path,
+        profile_root: &Path,
+        engine_id: &str,
+        start_browser: impl FnOnce(&Path) -> Result<RetainedBrowserHandle, ApiError>,
+        start_jobs: fn(&Path, Arc<dyn JobExecutor>) -> Result<W, ApiError>,
+        download_factory: Option<&dyn DownloadHostFactory>,
+    ) -> Result<Self, ProviderStartFailure<W>> {
+        Self::start_using(
+            job_root,
+            catalog_root,
+            profile_root,
+            engine_id,
+            start_browser,
+            start_jobs,
+            download_factory,
+            Arc::new(catalog::PluginParser),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
     fn start_using(
         job_root: &Path,
         catalog_root: &Path,
         profile_root: &Path,
+        engine_id: &str,
+        start_browser: impl FnOnce(&Path) -> Result<RetainedBrowserHandle, ApiError>,
         start_jobs: fn(&Path, Arc<dyn JobExecutor>) -> Result<W, ApiError>,
-        download_factory: Option<&dyn super::download::DownloadHostFactory>,
+        download_factory: Option<&dyn DownloadHostFactory>,
+        parser: Arc<dyn CatalogParser>,
     ) -> Result<Self, ProviderStartFailure<W>> {
         let (profile, guards) = paths::root(profile_root)?;
         let (job, _) = paths::root(job_root)?;
@@ -121,7 +178,8 @@ impl<W: JobHostOwner> ProviderJobsHost<W> {
         }
         let profile_lock = paths::lock(&profile.join("provider-owner.lock"))?;
         let marker = profile.join("provider-profile.json");
-        let marker_bytes = br#"{"profile_schema":"1","engine":"webview2-provider"}"#;
+        let marker_bytes =
+            format!(r#"{{"profile_schema":"1","engine":"{engine_id}"}}"#).into_bytes();
         if !marker.exists() {
             let mut entries =
                 fs::read_dir(&profile).map_err(kinekino_core::file_publication::io_error)?;
@@ -145,7 +203,7 @@ impl<W: JobHostOwner> ProviderJobsHost<W> {
                         "Provider profile must be Unicode",
                     )
                 })?,
-                marker_bytes,
+                &marker_bytes,
             )?;
         }
         let mut stored = Vec::new();
@@ -162,8 +220,8 @@ impl<W: JobHostOwner> ProviderJobsHost<W> {
         }
         let files = Arc::new(catalog::CatalogFiles::open(catalog_root)?);
         let capture: Arc<CatalogCaptureService> =
-            Arc::new(catalog::capture_service_with_artifacts(files.clone()));
-        let browser = browser_provider::start(profile_root)?;
+            Arc::new(CatalogCaptureService::new(parser, files.clone()));
+        let browser = start_browser(profile_root)?;
         let mut owner = Self {
             jobs: None,
             browser,
@@ -191,7 +249,7 @@ impl<W: JobHostOwner> ProviderJobsHost<W> {
             },
             None => None,
         };
-        let registry = match super::download::download_registry(
+        let registry = match download_registry(
             vec![
                 jobs::subtitle_executor(),
                 executor,
@@ -200,7 +258,7 @@ impl<W: JobHostOwner> ProviderJobsHost<W> {
                     owner.browser.owner(),
                     files.clone(),
                     Arc::new(crate::infrastructure::episode_document::HtmlEpisodeMarkup),
-                    Arc::new(browser_provider::BrowserSystemClock),
+                    Arc::new(BrowserSystemClock),
                     files.clone(),
                 )),
             ],
@@ -243,53 +301,73 @@ impl<W: JobHostOwner> ProviderJobsHost<W> {
     }
 }
 impl ProviderJobsHost<RetainingWorkerHost> {
-    pub fn start_retaining(
+    pub fn start_retaining_protocol(
         job_root: &Path,
         catalog_root: &Path,
         profile_root: &Path,
+        factory: Arc<dyn BrowserSessionFactory>,
     ) -> Result<Self, ProviderStartFailure<RetainingWorkerHost>> {
-        Self::start_using(
+        Self::start_with_browser(
             job_root,
             catalog_root,
             profile_root,
+            "protocol-provider",
+            move |profile| {
+                let host = ProtocolBrowserHost::start(profile, factory)?;
+                Ok(RetainedBrowserHandle::new(host.port(), host.owner(), host))
+            },
             jobs::start_retaining_host_with_executor,
             None,
         )
     }
-    /// Explicit trusted SDK composition; the CLI's default entry remains unchanged.
-    pub fn start_retaining_with_downloads(
+    #[cfg(test)]
+    pub(crate) fn start_retaining_protocol_with_parser(
         job_root: &Path,
         catalog_root: &Path,
         profile_root: &Path,
-        factory: &dyn super::download::DownloadHostFactory,
+        factory: Arc<dyn BrowserSessionFactory>,
+        parser: Arc<dyn CatalogParser>,
     ) -> Result<Self, ProviderStartFailure<RetainingWorkerHost>> {
         Self::start_using(
             job_root,
             catalog_root,
             profile_root,
+            "protocol-provider",
+            move |profile| {
+                let host = ProtocolBrowserHost::start(profile, factory)?;
+                Ok(RetainedBrowserHandle::new(host.port(), host.owner(), host))
+            },
             jobs::start_retaining_host_with_executor,
-            Some(factory),
+            None,
+            parser,
         )
     }
 }
 impl ProviderJobsHost<WorkerHost> {
-    pub fn start(
+    pub fn start_protocol(
         job_root: &Path,
         catalog_root: &Path,
         profile_root: &Path,
+        factory: Arc<dyn BrowserSessionFactory>,
     ) -> Result<Self, ApiError> {
-        Self::start_local_with_failure(job_root, catalog_root, profile_root)
+        Self::start_local_protocol_with_failure(job_root, catalog_root, profile_root, factory)
             .map_err(ProviderStartFailure::into_legacy_error)
     }
-    pub(super) fn start_local_with_failure(
+    pub(crate) fn start_local_protocol_with_failure(
         job_root: &Path,
         catalog_root: &Path,
         profile_root: &Path,
+        factory: Arc<dyn BrowserSessionFactory>,
     ) -> Result<Self, ProviderStartFailure<WorkerHost>> {
-        Self::start_using(
+        Self::start_with_browser(
             job_root,
             catalog_root,
             profile_root,
+            "protocol-provider",
+            move |profile| {
+                let host = ProtocolBrowserHost::start(profile, factory)?;
+                Ok(RetainedBrowserHandle::new(host.port(), host.owner(), host))
+            },
             jobs::start_host_with_executor,
             None,
         )
@@ -338,3 +416,6 @@ impl<W: JobHostOwner> Drop for ProviderJobsHost<W> {
         let _ = self.browser.owner().request_shutdown();
     }
 }
+
+#[cfg(test)]
+mod tests;

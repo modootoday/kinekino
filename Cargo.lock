@@ -3080,6 +3080,7 @@ name = "kinekino-host"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "kinekino-browser",
  "kinekino-jobs",
  "kinekino-platform",
  "kinekino-player",

@@ -337,28 +337,55 @@ fn run_worker(
     }
 }
 
+fn blocked_url_patterns() -> Vec<String> {
+    let mut urls = Vec::new();
+    for line in crate::infrastructure::adblock::RULES.lines() {
+        let trimmed = line.trim();
+        if let Some(host) = trimmed.strip_prefix("||").and_then(|s| s.strip_suffix('^'))
+            && !host.is_empty()
+        {
+            urls.push(format!("*://{host}/*"));
+            urls.push(format!("*://*.{host}/*"));
+        }
+    }
+    urls
+}
+
 fn handle_start(
     shared: &Arc<Mutex<Shared>>,
     session: &mut dyn BrowserSessionPort,
     observer: &mut ProtocolSessionObserver,
     ticket: &BrowserTicket,
 ) {
-    let url = {
+    let (url, blocking_enabled) = {
         let Ok(state) = shared.lock() else {
             return;
         };
         let Some(work) = state.works.iter().find(|w| w.snapshot().ticket == *ticket) else {
             return;
         };
-        work.request().request().url.clone()
+        let req = work.request().request();
+        (req.url.clone(), req.blocking_enabled)
     };
+
+    if blocking_enabled {
+        let patterns = blocked_url_patterns();
+        if let Err(e) = session.call(
+            None,
+            "Network.setBlockedURLs",
+            serde_json::json!({ "urls": patterns }),
+        ) {
+            apply_event(shared, ticket, BrowserEvent::Failed(map_port_error(e)));
+            return;
+        }
+    }
 
     apply_event(
         shared,
         ticket,
         BrowserEvent::Started {
             engine_version: session.engine_version(),
-            blocking_installed: false,
+            blocking_installed: blocking_enabled,
         },
     );
 

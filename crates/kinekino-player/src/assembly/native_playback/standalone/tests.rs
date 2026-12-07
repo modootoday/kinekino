@@ -37,7 +37,7 @@ impl NoMediaFixture {
         eprintln!("native_assembly_fixture_root={}", root.display());
         let catalog = root.join("catalog");
         fs::create_dir(&catalog).unwrap();
-        let executable = root.join("mpv.exe");
+        let executable = root.join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
         fs::write(&executable, b"inert constructor artifact; never executed").unwrap();
         let (_, sha256) =
             content_digest::sha256(&mut File::open(&executable).unwrap(), 1024).unwrap();

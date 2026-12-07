@@ -32,13 +32,21 @@ impl Drop for TempDir {
     }
 }
 
+const PRODUCER_DIGEST_BOUND_BYTES: u64 = 512 * 1024 * 1024;
+
+fn sha256_reader_hex(reader: &mut impl std::io::Read) -> String {
+    kinekino_player::infrastructure::content_digest::sha256(reader, PRODUCER_DIGEST_BOUND_BYTES)
+        .unwrap()
+        .1
+}
+
 fn sha256_hex(data: &[u8]) -> String {
-    kinekino_player::infrastructure::content_digest::sha256(
-        &mut std::io::Cursor::new(data),
-        64 * 1024 * 1024,
-    )
-    .unwrap()
-    .1
+    sha256_reader_hex(&mut std::io::Cursor::new(data))
+}
+
+fn sha256_file_hex(path: &Path) -> String {
+    let mut file = fs::File::open(path).unwrap();
+    sha256_reader_hex(&mut file)
 }
 
 fn crc32(data: &[u8]) -> u32 {
@@ -391,7 +399,7 @@ fn asset_project_root_and_build_config_enforce_cas_mutual_exclusion_and_recompos
     assert_eq!(conflict["error"]["code"], "revision_conflict");
 
     // Write asset-build-host/1 config and verify mutual exclusion + build_assets
-    let exe_sha = sha256_hex(&fs::read(std::env::current_exe().unwrap()).unwrap());
+    let exe_sha = sha256_file_hex(&std::env::current_exe().unwrap());
     let cfg = json!({
         "schema_version": "asset-build-host/1",
         "build": {
@@ -570,4 +578,13 @@ fn host_preview_kernels_refine_mask_check_a2d12_and_render_projection_without_di
     }
     let after_entries: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
     assert_eq!(before_entries.len(), after_entries.len());
+}
+
+#[test]
+fn producer_digest_helper_accepts_stream_exceeding_64_mib_within_512_mib_bound() {
+    use std::io::Read;
+    let mut reader = std::io::repeat(0).take(64 * 1024 * 1024 + 1);
+    let digest = sha256_reader_hex(&mut reader);
+    assert_eq!(digest.len(), 64);
+    assert!(digest.bytes().all(|b| b.is_ascii_hexdigit()));
 }

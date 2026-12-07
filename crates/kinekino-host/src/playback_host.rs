@@ -79,18 +79,36 @@ fn configuration(args: &[String]) -> Result<Configuration, ApiError> {
         sha256,
     })
 }
+fn start_playback_workspace(
+    config: PlaybackWorkspaceConfiguration<'_>,
+) -> Result<
+    RetainingPlaybackWorkspaceHost,
+    kinekino_player::infrastructure::playback_workspace::WorkspaceStartFailure<
+        kinekino_jobs::infrastructure::RetainingWorkerHost,
+    >,
+> {
+    #[cfg(windows)]
+    {
+        RetainingPlaybackWorkspaceHost::start_retaining_trusted_standalone(config)
+    }
+    #[cfg(not(windows))]
+    {
+        RetainingPlaybackWorkspaceHost::start_retaining_trusted_standalone_with_factory(
+            config,
+            Arc::new(kinekino_browser::engine::chromium::cdp::CdpSessionFactory::headless()),
+        )
+    }
+}
 fn serve(args: &[String]) -> Result<HostRunOutcome<Dependencies>, ApiError> {
     let config = configuration(args)?;
-    let host = match RetainingPlaybackWorkspaceHost::start_retaining_trusted_standalone(
-        PlaybackWorkspaceConfiguration {
-            job_root: &config.job_root,
-            catalog_root: &config.catalog_root,
-            profile_root: &config.profile_root,
-            mpv_executable: &config.executable,
-            mpv_sha256: &config.sha256,
-            parent: None,
-        },
-    ) {
+    let host = match start_playback_workspace(PlaybackWorkspaceConfiguration {
+        job_root: &config.job_root,
+        catalog_root: &config.catalog_root,
+        profile_root: &config.profile_root,
+        mpv_executable: &config.executable,
+        mpv_sha256: &config.sha256,
+        parent: None,
+    }) {
         Ok(host) => host,
         Err(failure) => {
             let deadline = dependency_deadline();

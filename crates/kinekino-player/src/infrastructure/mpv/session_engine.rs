@@ -587,7 +587,7 @@ mod standalone_export_tests {
                 NEXT.fetch_add(1, Ordering::SeqCst)
             ));
             std::fs::create_dir(&root).unwrap();
-            let path = root.join("mpv.exe");
+            let path = root.join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
             let bytes = b"Synthetic verified identity; never executed";
             std::fs::write(&path, bytes).unwrap();
             let executable = TrustedMpvExecutable::open(

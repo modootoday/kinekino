@@ -1,7 +1,6 @@
 use super::carrier::LocalHostShutdownView;
 #[cfg(windows)]
 mod native;
-#[cfg(windows)]
 mod windows_hosts;
 use kinekino_jobs::infrastructure::{
     PendingWorkerHost, RetainingWorkerHost, ShutdownErrors, WorkerShutdownOutcome,
@@ -17,7 +16,6 @@ use std::{
     io::Write,
     time::{Duration, Instant},
 };
-#[cfg(windows)]
 pub(crate) use windows_hosts::{pending_playback, pending_provider, pending_workspace};
 
 #[cfg(test)]

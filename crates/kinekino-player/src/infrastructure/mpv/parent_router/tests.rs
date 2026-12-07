@@ -57,7 +57,7 @@ impl ExportFixture {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir(&directory).unwrap();
-        let executable = directory.join("mpv.exe");
+        let executable = directory.join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
         let bytes = b"Synthetic pinned export owner; never executed";
         std::fs::write(&executable, bytes).unwrap();
         let trusted = super::super::TrustedMpvExecutable::open(
@@ -1904,7 +1904,7 @@ fn exhausted_sequence_duplicate_activation_and_dropped_handles_preserve_owned_ro
         FIXTURE.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir(&directory).unwrap();
-    let executable = directory.join("mpv.exe");
+    let executable = directory.join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
     let inert = b"Synthetic pinned owner; never execute";
     std::fs::write(&executable, inert).unwrap();
     let trusted = super::super::TrustedMpvExecutable::open(

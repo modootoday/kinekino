@@ -15,7 +15,7 @@ pub(super) fn engine() -> Arc<NativeEpisodeEngine> {
     std::fs::create_dir(&root).unwrap();
     eprintln!("bootstrap_late_fixture={}", root.display());
     let bytes = b"inert bootstrap fixture; never executed";
-    let executable = root.join("mpv.exe");
+    let executable = root.join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&executable, bytes).unwrap();
     let trusted = crate::infrastructure::mpv::TrustedMpvExecutable::open(
         &executable,
