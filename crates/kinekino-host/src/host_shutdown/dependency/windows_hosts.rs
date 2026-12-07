@@ -1,4 +1,4 @@
-//! Shutdown dependencies for the Windows-only provider and playback-workspace hosts.
+//! Shutdown dependencies for the provider and playback-workspace hosts.
 use super::{DependencyPoll, PendingDependency, completion};
 use kinekino_jobs::infrastructure::{JobHostOwner, RetainingWorkerHost, ShutdownErrors};
 use kinekino_player::{

@@ -6,7 +6,7 @@ mod preparation;
 mod request;
 mod transfer;
 
-pub(crate) use job_executor::DownloadJobExecutor;
+pub use job_executor::{DownloadHostFactory, download_registry};
 pub use ports::*;
 pub use preparation::{
     DownloadPreparation, PreparedDownload, PreparedDownloadResources, SourceCustody, SourceOpener,

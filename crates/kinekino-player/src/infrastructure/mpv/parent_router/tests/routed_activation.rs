@@ -29,7 +29,7 @@ impl Fixture {
         ));
         std::fs::create_dir(&directory).unwrap();
         eprintln!("routed_activation_fixture={}", directory.display());
-        let executable = directory.join("mpv.exe");
+        let executable = directory.join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
         let bytes = b"inert routed activation fixture; never executed";
         std::fs::write(&executable, bytes).unwrap();
         let trusted = TrustedMpvExecutable::open(

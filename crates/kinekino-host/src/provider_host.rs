@@ -54,9 +54,33 @@ fn input(args: &[String]) -> Result<[PathBuf; 3], ApiError> {
     };
     Ok([job, catalog, profile])
 }
+fn start_provider_host(
+    job: &std::path::Path,
+    catalog: &std::path::Path,
+    profile: &std::path::Path,
+) -> Result<
+    RetainingProviderJobsHost,
+    kinekino_player::infrastructure::browser_provider_jobs::ProviderStartFailure<
+        kinekino_jobs::infrastructure::RetainingWorkerHost,
+    >,
+> {
+    #[cfg(windows)]
+    {
+        RetainingProviderJobsHost::start_retaining(job, catalog, profile)
+    }
+    #[cfg(not(windows))]
+    {
+        RetainingProviderJobsHost::start_retaining_protocol(
+            job,
+            catalog,
+            profile,
+            Arc::new(kinekino_browser::engine::chromium::cdp::CdpSessionFactory::headless()),
+        )
+    }
+}
 fn serve(args: &[String]) -> Result<HostRunOutcome<RetainingProviderJobsHost>, ApiError> {
     let [job, catalog, profile] = input(args)?;
-    let host = match RetainingProviderJobsHost::start_retaining(&job, &catalog, &profile) {
+    let host = match start_provider_host(&job, &catalog, &profile) {
         Ok(host) => host,
         Err(failure) => {
             let deadline = dependency_deadline();

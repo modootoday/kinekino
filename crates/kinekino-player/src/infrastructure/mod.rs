@@ -3,7 +3,6 @@ pub mod adblock;
 pub mod browser;
 #[cfg(windows)]
 pub mod browser_provider;
-#[cfg(windows)]
 pub mod browser_provider_jobs;
 #[cfg(all(windows, feature = "card-review-export"))]
 pub mod card_bundle_jobs;
@@ -41,7 +40,6 @@ pub mod native_proposal_request;
 pub mod new_file;
 pub mod noto_fonts;
 pub mod os_policy;
-#[cfg(windows)]
 pub mod playback_workspace;
 pub mod projection;
 pub mod projects;

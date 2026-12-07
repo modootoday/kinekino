@@ -15,6 +15,7 @@ use crate::{
         mpv::{NativeEpisodeEngine, NativePlaybackHost},
     },
 };
+use kinekino_core::port::browser_protocol::BrowserSessionFactory;
 use kinekino_jobs::infrastructure::{JobHostOwner, RetainingWorkerHost, WorkerHost};
 use serde::Serialize;
 use std::{path::Path, sync::Arc};
@@ -28,11 +29,16 @@ pub struct PlaybackWorkspaceHost<W: JobHostOwner = WorkerHost> {
     transitions: Arc<TransitionSlot>,
     legacy_close: Option<LegacyProviderCloser<W>>,
 }
-struct LegacyProviderCloser<W: JobHostOwner> {
+pub(crate) struct LegacyProviderCloser<W: JobHostOwner> {
     close: fn(ProviderJobsHost<W>) -> Result<ProviderShutdownReceipt, ApiError>,
 }
-type ProviderStarter<W> =
-    fn(&Path, &Path, &Path) -> Result<ProviderJobsHost<W>, ProviderStartFailure<W>>;
+impl LegacyProviderCloser<WorkerHost> {
+    pub(crate) fn shutdown() -> Self {
+        Self {
+            close: ProviderJobsHost::shutdown,
+        }
+    }
+}
 /// ```compile_fail
 /// use kinekino_player::infrastructure::playback_workspace::RetainingPlaybackWorkspaceHost;
 /// fn close(owner: RetainingPlaybackWorkspaceHost) { let _ = owner.shutdown(); }
@@ -61,7 +67,7 @@ impl<W: JobHostOwner> WorkspaceStartFailure<W> {
             self.owner.map(|owner| owner.begin_shutdown(deadline)),
         )
     }
-    fn into_legacy_error(self) -> ApiError {
+    pub(crate) fn into_legacy_error(self) -> ApiError {
         self.error
     }
 }
@@ -80,10 +86,14 @@ pub struct PlaybackWorkspaceShutdown {
     pub provider: Result<ProviderShutdownReceipt, ApiError>,
 }
 impl<W: JobHostOwner> PlaybackWorkspaceHost<W> {
-    fn start_using(
+    pub(crate) fn start_using(
         config: PlaybackWorkspaceConfiguration<'_>,
         standalone: bool,
-        start_provider: ProviderStarter<W>,
+        start_provider: impl FnOnce(
+            &Path,
+            &Path,
+            &Path,
+        ) -> Result<ProviderJobsHost<W>, ProviderStartFailure<W>>,
         legacy_close: Option<LegacyProviderCloser<W>>,
     ) -> Result<Self, WorkspaceStartFailure<W>> {
         let (files, native) = if standalone {
@@ -169,27 +179,31 @@ impl<W: JobHostOwner> PlaybackWorkspaceHost<W> {
     }
 }
 impl PlaybackWorkspaceHost<WorkerHost> {
-    pub fn start(config: PlaybackWorkspaceConfiguration<'_>) -> Result<Self, ApiError> {
+    pub fn start_with_factory(
+        config: PlaybackWorkspaceConfiguration<'_>,
+        factory: Arc<dyn BrowserSessionFactory>,
+    ) -> Result<Self, ApiError> {
         Self::start_using(
             config,
             false,
-            ProviderJobsHost::start_local_with_failure,
-            Some(LegacyProviderCloser {
-                close: ProviderJobsHost::shutdown,
-            }),
+            move |job, catalog, profile| {
+                ProviderJobsHost::start_local_protocol_with_failure(job, catalog, profile, factory)
+            },
+            Some(LegacyProviderCloser::shutdown()),
         )
         .map_err(WorkspaceStartFailure::into_legacy_error)
     }
-    pub fn start_trusted_standalone(
+    pub fn start_trusted_standalone_with_factory(
         config: PlaybackWorkspaceConfiguration<'_>,
+        factory: Arc<dyn BrowserSessionFactory>,
     ) -> Result<Self, ApiError> {
         Self::start_using(
             config,
             true,
-            ProviderJobsHost::start_local_with_failure,
-            Some(LegacyProviderCloser {
-                close: ProviderJobsHost::shutdown,
-            }),
+            move |job, catalog, profile| {
+                ProviderJobsHost::start_local_protocol_with_failure(job, catalog, profile, factory)
+            },
+            Some(LegacyProviderCloser::shutdown()),
         )
         .map_err(WorkspaceStartFailure::into_legacy_error)
     }
@@ -225,23 +239,33 @@ impl PlaybackWorkspaceHost<WorkerHost> {
     }
 }
 impl PlaybackWorkspaceHost<RetainingWorkerHost> {
-    pub fn start_retaining(
+    pub fn start_retaining_with_factory(
         config: PlaybackWorkspaceConfiguration<'_>,
+        factory: Arc<dyn BrowserSessionFactory>,
     ) -> Result<Self, WorkspaceStartFailure<RetainingWorkerHost>> {
         Self::start_using(
             config,
             false,
-            ProviderJobsHost::<RetainingWorkerHost>::start_retaining,
+            move |job, catalog, profile| {
+                ProviderJobsHost::<RetainingWorkerHost>::start_retaining_protocol(
+                    job, catalog, profile, factory,
+                )
+            },
             None,
         )
     }
-    pub fn start_retaining_trusted_standalone(
+    pub fn start_retaining_trusted_standalone_with_factory(
         config: PlaybackWorkspaceConfiguration<'_>,
+        factory: Arc<dyn BrowserSessionFactory>,
     ) -> Result<Self, WorkspaceStartFailure<RetainingWorkerHost>> {
         Self::start_using(
             config,
             true,
-            ProviderJobsHost::<RetainingWorkerHost>::start_retaining,
+            move |job, catalog, profile| {
+                ProviderJobsHost::<RetainingWorkerHost>::start_retaining_protocol(
+                    job, catalog, profile, factory,
+                )
+            },
             None,
         )
     }

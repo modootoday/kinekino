@@ -18,7 +18,7 @@ pub use activation::{
     MediaRequestObservation, PlayerDocumentObservationKind, PlayerFrameObservation,
 };
 pub use episode_jobs::BrowserEpisodeResolveJobs;
-pub use evidence_archive::BrowserEvidenceClock;
+pub use evidence_archive::{BrowserEvidenceClock, BrowserSystemClock};
 pub use frame_documents::{
     FrameDocumentEvent, FrameDocumentIdentity, FrameDocumentState, FrameNavigationDiagnostic,
 };

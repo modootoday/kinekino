@@ -48,7 +48,7 @@ impl Fixture {
             NEXT.fetch_add(1, Ordering::SeqCst)
         ));
         std::fs::create_dir(&root).unwrap();
-        let executable = root.join("mpv.exe");
+        let executable = root.join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
         let bytes = b"Synthetic trusted identity; only the Rust child probe is executable";
         std::fs::write(&executable, bytes).unwrap();
         let executable = TrustedMpvExecutable::open(
@@ -530,7 +530,9 @@ fn wrong_opaque_issuer_type_is_rejected_without_upgrading_owner_or_consuming_cap
 
 fn trusted_standalone(fixture: &Fixture) -> crate::infrastructure::mpv::NativePlaybackHost {
     crate::infrastructure::mpv::NativePlaybackHost::start_trusted_standalone(
-        &fixture.root.join("mpv.exe"),
+        &fixture
+            .root
+            .join(format!("mpv{}", std::env::consts::EXE_SUFFIX)),
         fixture.owner().executable.sha256(),
         fixture.owner().diagnostics_store.clone(),
     )
@@ -565,16 +567,15 @@ fn verified_standalone_factory_enables_original_scope_without_starting_media() {
 fn standalone_factory_rejects_relative_name_malformed_and_mismatched_sha() {
     use crate::infrastructure::mpv::NativePlaybackHost;
     let fixture = Fixture::new(false);
-    let executable = fixture.root.join("mpv.exe");
+    let executable = fixture
+        .root
+        .join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
     let hash = fixture.owner().executable.sha256();
     let store = fixture.owner().diagnostics_store.clone();
-    let error = NativePlaybackHost::start_trusted_standalone(
-        std::path::Path::new("mpv.exe"),
-        hash,
-        store.clone(),
-    )
-    .err()
-    .expect("Relative executable must fail");
+    let relative = std::path::PathBuf::from(format!("mpv{}", std::env::consts::EXE_SUFFIX));
+    let error = NativePlaybackHost::start_trusted_standalone(&relative, hash, store.clone())
+        .err()
+        .expect("Relative executable must fail");
     assert_eq!(error.code, ErrorCode::InvalidArgument);
     let error = NativePlaybackHost::start_trusted_standalone(
         &fixture.root.join("other.exe"),
@@ -609,7 +610,9 @@ fn legacy_engine_and_parented_or_unparented_host_constructors_remain_disabled() 
     );
     for parent in [None, Some(1)] {
         let host = NativePlaybackHost::start(
-            &fixture.root.join("mpv.exe"),
+            &fixture
+                .root
+                .join(format!("mpv{}", std::env::consts::EXE_SUFFIX)),
             fixture.owner().executable.sha256(),
             parent,
             fixture.owner().diagnostics_store.clone(),
@@ -632,7 +635,9 @@ fn standalone_host_drop_closes_clone_permission_and_retains_verified_file_until_
     let engine = host.engine();
     let original = engine.guard_scope();
     let word = engine.scope.word.clone();
-    let executable = fixture.root.join("mpv.exe");
+    let executable = fixture
+        .root
+        .join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
     drop(fixture.owner.take());
     assert_eq!(
         std::fs::OpenOptions::new()

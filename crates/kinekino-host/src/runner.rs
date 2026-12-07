@@ -133,25 +133,7 @@ pub fn run() -> u8 {
             .iter()
             .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
     {
-        #[cfg(windows)]
-        {
-            return finish_host(crate::playback_host::run(&args), "playback-host");
-        }
-        #[cfg(not(windows))]
-        {
-            println!(
-                "{}",
-                serde_json::to_string(&Response::failure(
-                    "playback-host".into(),
-                    ApiError::new(
-                        ErrorCode::Unsupported,
-                        "Combined playback host requires Windows"
-                    )
-                ))
-                .unwrap_or_default()
-            );
-            return 3;
-        }
+        return finish_host(crate::playback_host::run(&args), "playback-host");
     }
     if args.iter().any(|arg| arg == "--serve-native")
         && !args
@@ -183,22 +165,7 @@ pub fn run() -> u8 {
             .iter()
             .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
     {
-        #[cfg(windows)]
-        {
-            return finish_host(crate::provider_host::run(&args), "provider-host");
-        }
-        #[cfg(not(windows))]
-        {
-            println!(
-                "{}",
-                serde_json::to_string(&Response::failure(
-                    "provider-host".into(),
-                    ApiError::new(ErrorCode::Unsupported, "Browser provider requires Windows")
-                ))
-                .unwrap_or_default()
-            );
-            return 3;
-        }
+        return finish_host(crate::provider_host::run(&args), "provider-host");
     }
     if args.iter().any(|arg| arg == "--serve-jobs")
         && !args

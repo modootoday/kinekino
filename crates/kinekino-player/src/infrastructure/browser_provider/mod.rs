@@ -7,8 +7,6 @@ mod network_worker;
 mod protocol_observer;
 mod runtime_worker;
 #[cfg(test)]
-pub(crate) mod test_host;
-#[cfg(test)]
 mod tests;
 mod ui_policy;
 mod window;
@@ -51,12 +49,7 @@ pub(super) struct Handle {
 pub struct BrowserHost {
     handle: Arc<Handle>,
 }
-pub struct BrowserSystemClock;
-impl BrowserEvidenceClock for BrowserSystemClock {
-    fn now_ms(&self) -> crate::domain::api_values::DecimalU64 {
-        capture::now_ms()
-    }
-}
+pub use crate::application::browser_provider::BrowserSystemClock;
 impl BrowserHost {
     pub fn port(&self) -> Arc<dyn BrowserProviderPort> {
         self.handle.clone()
@@ -68,6 +61,185 @@ impl BrowserHost {
 impl Drop for BrowserHost {
     fn drop(&mut self) {
         self.handle.shutdown.store(true, Ordering::Release);
+    }
+}
+
+impl
+    crate::infrastructure::browser_provider_jobs::ProviderJobsHost<
+        kinekino_jobs::infrastructure::RetainingWorkerHost,
+    >
+{
+    pub fn start_retaining(
+        job_root: &Path,
+        catalog_root: &Path,
+        profile_root: &Path,
+    ) -> Result<
+        Self,
+        crate::infrastructure::browser_provider_jobs::ProviderStartFailure<
+            kinekino_jobs::infrastructure::RetainingWorkerHost,
+        >,
+    > {
+        Self::start_with_browser(
+            job_root,
+            catalog_root,
+            profile_root,
+            "webview2-provider",
+            |profile| {
+                let browser = start(profile)?;
+                Ok(
+                    crate::infrastructure::browser_provider_jobs::RetainedBrowserHandle::new(
+                        browser.port(),
+                        browser.owner(),
+                        browser,
+                    ),
+                )
+            },
+            crate::infrastructure::jobs::start_retaining_host_with_executor,
+            None,
+        )
+    }
+    /// Explicit trusted SDK composition; the CLI's default entry remains unchanged.
+    pub fn start_retaining_with_downloads(
+        job_root: &Path,
+        catalog_root: &Path,
+        profile_root: &Path,
+        factory: &dyn crate::application::download::DownloadHostFactory,
+    ) -> Result<
+        Self,
+        crate::infrastructure::browser_provider_jobs::ProviderStartFailure<
+            kinekino_jobs::infrastructure::RetainingWorkerHost,
+        >,
+    > {
+        Self::start_with_browser(
+            job_root,
+            catalog_root,
+            profile_root,
+            "webview2-provider",
+            |profile| {
+                let browser = start(profile)?;
+                Ok(
+                    crate::infrastructure::browser_provider_jobs::RetainedBrowserHandle::new(
+                        browser.port(),
+                        browser.owner(),
+                        browser,
+                    ),
+                )
+            },
+            crate::infrastructure::jobs::start_retaining_host_with_executor,
+            Some(factory),
+        )
+    }
+}
+impl
+    crate::infrastructure::browser_provider_jobs::ProviderJobsHost<
+        kinekino_jobs::infrastructure::WorkerHost,
+    >
+{
+    pub fn start(
+        job_root: &Path,
+        catalog_root: &Path,
+        profile_root: &Path,
+    ) -> Result<Self, ApiError> {
+        Self::start_local_with_failure(job_root, catalog_root, profile_root).map_err(
+            crate::infrastructure::browser_provider_jobs::ProviderStartFailure::into_legacy_error,
+        )
+    }
+    pub(crate) fn start_local_with_failure(
+        job_root: &Path,
+        catalog_root: &Path,
+        profile_root: &Path,
+    ) -> Result<
+        Self,
+        crate::infrastructure::browser_provider_jobs::ProviderStartFailure<
+            kinekino_jobs::infrastructure::WorkerHost,
+        >,
+    > {
+        Self::start_with_browser(
+            job_root,
+            catalog_root,
+            profile_root,
+            "webview2-provider",
+            |profile| {
+                let browser = start(profile)?;
+                Ok(
+                    crate::infrastructure::browser_provider_jobs::RetainedBrowserHandle::new(
+                        browser.port(),
+                        browser.owner(),
+                        browser,
+                    ),
+                )
+            },
+            crate::infrastructure::jobs::start_host_with_executor,
+            None,
+        )
+    }
+}
+impl
+    crate::infrastructure::playback_workspace::PlaybackWorkspaceHost<
+        kinekino_jobs::infrastructure::WorkerHost,
+    >
+{
+    pub fn start(
+        config: crate::infrastructure::playback_workspace::PlaybackWorkspaceConfiguration<'_>,
+    ) -> Result<Self, ApiError> {
+        Self::start_using(
+            config,
+            false,
+            crate::infrastructure::browser_provider_jobs::ProviderJobsHost::start_local_with_failure,
+            Some(crate::infrastructure::playback_workspace::LegacyProviderCloser::shutdown()),
+        )
+        .map_err(crate::infrastructure::playback_workspace::WorkspaceStartFailure::into_legacy_error)
+    }
+    pub fn start_trusted_standalone(
+        config: crate::infrastructure::playback_workspace::PlaybackWorkspaceConfiguration<'_>,
+    ) -> Result<Self, ApiError> {
+        Self::start_using(
+            config,
+            true,
+            crate::infrastructure::browser_provider_jobs::ProviderJobsHost::start_local_with_failure,
+            Some(crate::infrastructure::playback_workspace::LegacyProviderCloser::shutdown()),
+        )
+        .map_err(crate::infrastructure::playback_workspace::WorkspaceStartFailure::into_legacy_error)
+    }
+}
+impl
+    crate::infrastructure::playback_workspace::PlaybackWorkspaceHost<
+        kinekino_jobs::infrastructure::RetainingWorkerHost,
+    >
+{
+    pub fn start_retaining(
+        config: crate::infrastructure::playback_workspace::PlaybackWorkspaceConfiguration<'_>,
+    ) -> Result<
+        Self,
+        crate::infrastructure::playback_workspace::WorkspaceStartFailure<
+            kinekino_jobs::infrastructure::RetainingWorkerHost,
+        >,
+    > {
+        Self::start_using(
+            config,
+            false,
+            crate::infrastructure::browser_provider_jobs::ProviderJobsHost::<
+                kinekino_jobs::infrastructure::RetainingWorkerHost,
+            >::start_retaining,
+            None,
+        )
+    }
+    pub fn start_retaining_trusted_standalone(
+        config: crate::infrastructure::playback_workspace::PlaybackWorkspaceConfiguration<'_>,
+    ) -> Result<
+        Self,
+        crate::infrastructure::playback_workspace::WorkspaceStartFailure<
+            kinekino_jobs::infrastructure::RetainingWorkerHost,
+        >,
+    > {
+        Self::start_using(
+            config,
+            true,
+            crate::infrastructure::browser_provider_jobs::ProviderJobsHost::<
+                kinekino_jobs::infrastructure::RetainingWorkerHost,
+            >::start_retaining,
+            None,
+        )
     }
 }
 

@@ -1,19 +1,84 @@
 use super::*;
-use crate::infrastructure::{
-    browser_provider::test_host::{BrowserFixture, host_fixture},
-    catalog::CatalogFiles,
-    immutable_storage_paths as paths,
+use crate::{
+    application::browser_provider::{
+        BrowserHostSnapshot, BrowserProviderOwner, BrowserProviderPort, BrowserSnapshot,
+        BrowserTicket, CancelDisposition, ValidatedBrowserRequest,
+    },
+    infrastructure::{catalog::CatalogFiles, immutable_storage_paths as paths},
 };
 use kinekino_jobs::infrastructure::RetainingWorkerHost;
 use std::{
     fs,
     path::PathBuf,
     sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
+
+struct FakePort;
+impl BrowserProviderPort for FakePort {
+    fn try_start(&self, _: ValidatedBrowserRequest) -> Result<BrowserTicket, ApiError> {
+        unreachable!("shutdown tests do not start browser work")
+    }
+    fn poll(&self, _: &BrowserTicket) -> Result<BrowserSnapshot, ApiError> {
+        unreachable!("shutdown tests do not poll browser work")
+    }
+    fn cancel(&self, _: &BrowserTicket) -> Result<CancelDisposition, ApiError> {
+        unreachable!("shutdown tests do not cancel browser work")
+    }
+    fn navigate(&self, _: &BrowserTicket, _: u64, _: &str) -> Result<(), ApiError> {
+        unreachable!("shutdown tests do not navigate browser work")
+    }
+    fn release(&self, _: &BrowserTicket) -> Result<(), ApiError> {
+        unreachable!("shutdown tests do not release browser work")
+    }
+}
+struct FakeOwner {
+    shutdown: AtomicBool,
+    snapshot: Mutex<BrowserHostSnapshot>,
+}
+impl BrowserProviderOwner for FakeOwner {
+    fn request_shutdown(&self) -> Result<(), ApiError> {
+        self.shutdown.store(true, Ordering::Release);
+        Ok(())
+    }
+    fn shutdown_snapshot(&self) -> Result<BrowserHostSnapshot, ApiError> {
+        Ok(self.snapshot.lock().unwrap().clone())
+    }
+}
+struct BrowserFixture {
+    owner: Arc<FakeOwner>,
+}
+impl BrowserFixture {
+    fn shutdown_requested(&self) -> bool {
+        self.owner.shutdown.load(Ordering::Acquire)
+    }
+    fn report_exit(&self, failure: Option<ApiError>) {
+        let mut snap = self.owner.snapshot.lock().unwrap();
+        snap.worker_exited = true;
+        snap.state = if failure.is_some() {
+            BrowserHostState::Failed
+        } else {
+            BrowserHostState::Stopped
+        };
+        snap.failure = failure.map(Arc::new);
+    }
+}
+fn host_fixture() -> (super::super::RetainedBrowserHandle, BrowserFixture) {
+    let owner = Arc::new(FakeOwner {
+        shutdown: AtomicBool::new(false),
+        snapshot: Mutex::new(BrowserHostSnapshot {
+            state: BrowserHostState::Ready,
+            worker_exited: false,
+            failure: None,
+        }),
+    });
+    let handle =
+        super::super::RetainedBrowserHandle::new(Arc::new(FakePort), owner.clone(), owner.clone());
+    (handle, BrowserFixture { owner })
+}
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Fixture {
@@ -80,7 +145,7 @@ fn download_admission_panic_payload_stays_with_original_pending_host() {
         dropped: Arc<AtomicBool>,
         calls: AtomicU64,
     }
-    impl crate::infrastructure::download::DownloadHostFactory for PanickingFactory {
+    impl crate::application::download::DownloadHostFactory for PanickingFactory {
         fn admit(
             &self,
             _: Arc<dyn crate::application::browser_provider::BrowserProviderPort>,

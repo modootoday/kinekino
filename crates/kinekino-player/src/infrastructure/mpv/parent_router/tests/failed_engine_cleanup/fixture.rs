@@ -15,7 +15,7 @@ pub(super) fn engine() -> Arc<NativeEpisodeEngine> {
     ));
     std::fs::create_dir(&root).unwrap();
     eprintln!("failed_parent_cleanup_fixture={}", root.display());
-    let executable = root.join("mpv.exe");
+    let executable = root.join(format!("mpv{}", std::env::consts::EXE_SUFFIX));
     let bytes = b"inert failed original engine cleanup fixture; never executed";
     std::fs::write(&executable, bytes).unwrap();
     let trusted = crate::infrastructure::mpv::TrustedMpvExecutable::open(

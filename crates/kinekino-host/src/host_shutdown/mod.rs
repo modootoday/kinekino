@@ -2,13 +2,12 @@
 mod carrier;
 mod dependency;
 mod driver;
+#[cfg(windows)]
+pub(crate) use dependency::pending_native;
 pub(crate) use dependency::{
     DependencyIncomplete, DependencyObservation, dependency_deadline, failed_dependency,
-    finish_dependency, observe_dependency, pending_jobs,
-};
-#[cfg(windows)]
-pub(crate) use dependency::{
-    pending_native, pending_playback, pending_provider, pending_workspace,
+    finish_dependency, observe_dependency, pending_jobs, pending_playback, pending_provider,
+    pending_workspace,
 };
 #[cfg(test)]
 mod tests;
