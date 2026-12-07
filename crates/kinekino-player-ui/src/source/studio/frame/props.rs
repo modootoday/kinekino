@@ -131,11 +131,20 @@ pub fn insert_props(
         t(&locked.map_or_else(
             || "—".into(),
             |l| {
-                format!(
+                let base = format!(
                     "{} / {}",
                     l.color_space.as_deref().unwrap_or("—"),
                     l.color_transfer.as_deref().unwrap_or("—")
-                )
+                );
+                if l.hdr_detected {
+                    format!(
+                        "{base} (HDR {} -> {})",
+                        l.hdr_format.as_deref().unwrap_or("hdr"),
+                        l.tone_mapping_algorithm.as_deref().unwrap_or("sdr")
+                    )
+                } else {
+                    base
+                }
             },
         )),
     );
@@ -155,7 +164,11 @@ pub fn insert_props(
     );
     out.insert(
         "frameCapHdrStatus".into(),
-        t("hdr: unsupported (SDR 전용 · overwrite: false)"),
+        t(if caps.frame_capture_hdr_tonemap {
+            "hdr: tone_map_to_sdr (Hable -> BT.709 SDR · overwrite: false)"
+        } else {
+            "hdr: unsupported (SDR 전용 · overwrite: false)"
+        }),
     );
 
     for i in 0..STUDIO_FRAME_CAP_ROWS {

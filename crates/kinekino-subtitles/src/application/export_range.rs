@@ -30,7 +30,7 @@ pub fn execute(storage: &impl SubtitleStorage, payload: &Value) -> Result<Value,
     let request: ExportSubtitleRange = serde_json::from_value(payload.clone()).map_err(|_| {
         ApiError::new(
             ErrorCode::InvalidArgument,
-            "Expected SRT/VTT range export with decimal-string microsecond bounds",
+            "Expected SRT/VTT/ASS range export with decimal-string microsecond bounds",
         )
     })?;
     execute_typed(storage, request)

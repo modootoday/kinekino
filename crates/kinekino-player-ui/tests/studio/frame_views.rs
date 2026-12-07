@@ -301,3 +301,55 @@ fn snapshot_source_pick_resets_stale_sha_crop_inputs_avoid_overflow_and_buttons_
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn frame_inspector_reports_hdr_tonemap_capability_and_hdr_receipt_metadata() {
+    use kinekino_core::studio::CapturedFrameReceipt;
+    let state = Arc::new(Mutex::new(FakeStudioState::default()));
+    let mut c =
+        Controller::new(FakeEngine::default()).with_studio(Box::new(FakeStudioPort(state.clone())));
+    c.apply(Command::EnterStudio);
+    c.apply(Command::StudioNav(StudioWorkspace::Snapshot));
+    c.view.studio.inspector_open = true;
+
+    let (_, mut doc) = Session::mount(&c.view).unwrap();
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    let insp_text = dom_text_by_id(&doc, "#studioFrameInspector");
+    assert!(
+        insp_text.contains("hdr: tone_map_to_sdr (Hable -> BT.709 SDR · overwrite: false)"),
+        "{insp_text}"
+    );
+
+    c.view.studio.snapshot.raw.locked = Some(CapturedFrameReceipt {
+        output_path: "/tmp/hdr.png".into(),
+        requested_source_pts_us: 0,
+        actual_source_pts_us: 0,
+        width: 1920,
+        height: 1080,
+        output_bytes: 1024,
+        output_sha256: Some("a".repeat(64)),
+        color_space: Some("bt2020nc".into()),
+        color_transfer: Some("smpte2084".into()),
+        color_primaries: Some("bt2020".into()),
+        hdr_detected: true,
+        hdr_format: Some("pq_smpte2084".into()),
+        tone_mapping_applied: true,
+        tone_mapping_algorithm: Some("hable_bt709_sdr".into()),
+        subtitle_mode: "separate_tracks_excluded_burn_in_preserved".into(),
+        limitations: vec![],
+    });
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    let insp_hdr = dom_text_by_id(&doc, "#studioFrameInspector");
+    assert!(
+        insp_hdr.contains("bt2020nc / smpte2084 (HDR pq_smpte2084 -> hable_bt709_sdr)"),
+        "{insp_hdr}"
+    );
+
+    c.view.studio.capabilities.frame_capture_hdr_tonemap = false;
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    let insp_off = dom_text_by_id(&doc, "#studioFrameInspector");
+    assert!(
+        insp_off.contains("hdr: unsupported (SDR 전용 · overwrite: false)"),
+        "{insp_off}"
+    );
+}

@@ -228,6 +228,32 @@ fn configured_sdk_and_cli_discovery_match_conversion_support() {
         schema["data"]["request"]["properties"]["payload"]["properties"]["input_format"]["enum"],
         json!(["srt", "vtt", "ass"])
     );
+    assert_eq!(
+        remote["data"]["subtitles"]["formats"],
+        json!(["srt", "vtt", "ass"])
+    );
+    assert_ne!(remote["data"]["subtitles"]["ass"], "output_only");
+
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.path("in.ass"),
+        "[Script Info]\nTitle: T\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,{\\an8}안녕\n",
+    )
+    .unwrap();
+    let mut req = fixture.request("in.ass", "out.srt", "ass", "srt");
+    let (code, err) = cli(&req);
+    assert_eq!(code, 3, "{err}");
+    assert_eq!(err["error"]["code"], "needs_input");
+    assert!(!fixture.path("out.srt").exists());
+    req.payload["allow_loss"] = json!(true);
+    let (code, ok) = cli(&req);
+    assert_eq!(code, 0, "{ok}");
+    assert_eq!(ok["data"]["cue_count"], 1);
+    assert!(
+        fs::read_to_string(fixture.path("out.srt"))
+            .unwrap()
+            .contains("안녕")
+    );
 }
 
 #[test]

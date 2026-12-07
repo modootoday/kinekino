@@ -176,3 +176,53 @@ fn ass_input_rejects_malformed() {
         );
     }
 }
+
+#[test]
+fn ass_input_reports_effect_non_default_style_margin_vector_drawing_and_embedded_sections() {
+    // 1) Effect, non-Default Style, Layer != 0, Margin* != 0 without [V4+ Styles]
+    let no_styles = "[Script Info]\nTitle: NoStyles\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 1,0:00:01.00,0:00:02.00,Signs,,10,0,0,Banner;10,표지판\n";
+    let parsed = super::parser::parse(no_styles, SubtitleFormat::Ass, SpeakerPolicy::Omit).unwrap();
+    assert_eq!(parsed.cues.len(), 1);
+    assert_eq!(parsed.cues[0].text, "표지판");
+    let codes: Vec<_> = parsed.losses.iter().map(|l| l.code.as_str()).collect();
+    assert!(
+        codes.contains(&"position_style_removed"),
+        "non-Default Style/Layer/Margin without [V4+ Styles] must report position_style_removed: {codes:?}"
+    );
+    assert!(
+        codes.contains(&"metadata_removed"),
+        "non-empty Effect must report metadata_removed: {codes:?}"
+    );
+
+    // 2) Vector drawing {\p1}m 0 0 l 10 10{\p0} must be stripped and emit markup_removed
+    let drawing = "[Script Info]\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\p1}m 0 0 l 10 10{\\p0}\nDialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\p1}m 0 0 l 20 20{\\p0}대사\n";
+    let doc = super::parser::parse(drawing, SubtitleFormat::Ass, SpeakerPolicy::Omit).unwrap();
+    assert_eq!(
+        doc.cues.len(),
+        1,
+        "drawing-only cue must be omitted: {:?}",
+        doc.cues
+    );
+    assert_eq!(doc.cues[0].text, "대사");
+    assert!(
+        doc.losses.iter().any(|l| l.code == "markup_removed"),
+        "vector drawing must report markup_removed: {:?}",
+        doc.losses
+    );
+
+    // 3) [Fonts] and [Graphics] embedded resource sections must emit metadata_removed
+    for section in [
+        "[Fonts]\nfontname: test.ttf\n",
+        "[Graphics]\nfilename: img.png\n",
+    ] {
+        let input = format!(
+            "[Script Info]\n\n{section}\n[Events]\nFormat: Start, End, Text\nDialogue: 0:00:01.00,0:00:02.00,안녕\n"
+        );
+        let res = super::parser::parse(&input, SubtitleFormat::Ass, SpeakerPolicy::Omit).unwrap();
+        assert!(
+            res.losses.iter().any(|l| l.code == "metadata_removed"),
+            "{section} must report metadata_removed: {:?}",
+            res.losses
+        );
+    }
+}

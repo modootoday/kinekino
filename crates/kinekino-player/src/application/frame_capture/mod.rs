@@ -20,6 +20,10 @@ pub struct FrameCaptureCapability {
     pub ffmpeg_version: Option<String>,
     pub ffprobe_version: Option<String>,
     pub unavailable_reason: Option<String>,
+    #[serde(default)]
+    pub hdr_tone_mapping: bool,
+    #[serde(default)]
+    pub hdr_mode: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -37,6 +41,20 @@ pub struct CapturedFrame {
     pub output_sha256: Option<String>,
     pub source_color_space: Option<String>,
     pub source_color_transfer: Option<String>,
+    #[serde(default)]
+    pub source_color_primaries: Option<String>,
+    #[serde(default)]
+    pub source_color_range: Option<String>,
+    #[serde(default)]
+    pub source_pix_fmt: Option<String>,
+    #[serde(default)]
+    pub hdr_detected: bool,
+    #[serde(default)]
+    pub hdr_format: Option<String>,
+    #[serde(default)]
+    pub tone_mapping_applied: bool,
+    #[serde(default)]
+    pub tone_mapping_algorithm: Option<String>,
     pub rotation_applied: bool,
     pub source_rotation_degrees: Option<i32>,
     pub subtitle_mode: String,
@@ -50,6 +68,8 @@ impl FrameCapturePort for UnavailableFrameCapture {
         FrameCaptureCapability {
             adapter: "unavailable".into(),
             unavailable_reason: Some("No frame decoder adapter configured".into()),
+            hdr_tone_mapping: false,
+            hdr_mode: "unsupported".into(),
             ..Default::default()
         }
     }

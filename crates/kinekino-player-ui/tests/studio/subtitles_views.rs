@@ -418,3 +418,26 @@ fn session_sync_studio_inputs_updates_dom_without_clobbering_user_typing() {
     doc.update_module_props(meari_props(&c.view)).unwrap();
     assert_eq!(dom_input_value(&doc, "#studioConvInputPath"), typed);
 }
+
+#[test]
+fn subtitles_convert_enables_ass_input_when_capability_admitted() {
+    let state = Arc::new(Mutex::new(FakeStudioState::default()));
+    let mut c =
+        Controller::new(FakeEngine::default()).with_studio(Box::new(FakeStudioPort(state.clone())));
+    c.apply(Command::EnterStudio);
+    c.apply(Command::StudioNav(StudioWorkspace::Subtitles));
+    c.apply(Command::StudioSubTab(SubtitleTab::Convert));
+
+    let (_, mut doc) = Session::mount(&c.view).unwrap();
+    doc.update_module_props(meari_props(&c.view)).unwrap();
+    assert!(
+        !is_disabled(&doc, "#studioConvInAss"),
+        "#studioConvInAss must be enabled when FakeStudioState default advertises ASS input"
+    );
+
+    c.apply(Command::StudioConvInputFormat(SubtitleFormatKind::Ass));
+    assert_eq!(
+        c.view.studio.subtitles.convert.input_format,
+        SubtitleFormatKind::Ass
+    );
+}

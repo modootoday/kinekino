@@ -22,6 +22,11 @@ pub(super) fn capture_frame(
         output_sha256: Some("f".repeat(64)),
         color_space: Some("bt709".into()),
         color_transfer: Some("bt709".into()),
+        color_primaries: Some("bt709".into()),
+        hdr_detected: false,
+        hdr_format: None,
+        tone_mapping_applied: false,
+        tone_mapping_algorithm: None,
         subtitle_mode: "separate_tracks_excluded_burn_in_preserved".into(),
         limitations: vec!["subtitle_burn_in_preserved".into()],
     })

@@ -46,7 +46,7 @@ impl Default for RawFrameState {
             collision: false,
             locked: None,
             captures: Vec::new(),
-            notice: "현재 재생 위치 또는 PTS(µs)를 지정해 새 PNG 파일로 프레임을 캡처하세요 (HDR 미지원 · overwrite: false).".into(),
+            notice: "현재 재생 위치 또는 PTS(µs)를 지정해 새 PNG 파일로 프레임을 캡처하세요 (overwrite: false).".into(),
             notice_kind: "info",
         }
     }

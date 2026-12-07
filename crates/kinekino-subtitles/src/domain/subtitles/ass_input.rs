@@ -31,26 +31,64 @@ pub fn ass_time(value: &str) -> Result<u64, SubtitleError> {
         .ok_or(SubtitleError::Invalid("Timestamp overflow"))
 }
 
+fn update_drawing_state(tags: &str, drawing: &mut bool) {
+    let bytes = tags.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] == b'p' {
+            let mut j = i + 2;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 2 {
+                let scale: u32 = tags[i + 2..j].parse().unwrap_or(0);
+                *drawing = scale > 0;
+                i = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+
 fn plain(text: &str, document: &mut CueDocument) -> String {
     let mut out = String::new();
     let mut rest = text;
+    let mut drawing = false;
     while let Some(i) = rest.find('{') {
-        out.push_str(&rest[..i]);
+        if !drawing {
+            out.push_str(&rest[..i]);
+        } else if !rest[..i].is_empty() {
+            document.add_loss(
+                "markup_removed",
+                "Subtitle styling, language, vector drawings or inline timing markup is omitted",
+            );
+        }
         match rest[i..].find('}') {
             Some(j) => {
+                update_drawing_state(&rest[i + 1..i + j], &mut drawing);
                 document.add_loss(
                     "markup_removed",
-                    "Subtitle styling, language or inline timing markup is omitted",
+                    "Subtitle styling, language, vector drawings or inline timing markup is omitted",
                 );
                 rest = &rest[i + j + 1..];
             }
             None => {
-                out.push_str(&rest[i..]);
+                if !drawing {
+                    out.push_str(&rest[i..]);
+                }
                 rest = "";
             }
         }
     }
-    out.push_str(rest);
+    if !drawing {
+        out.push_str(rest);
+    } else if !rest.is_empty() {
+        document.add_loss(
+            "markup_removed",
+            "Subtitle styling, language, vector drawings or inline timing markup is omitted",
+        );
+    }
     out.replace("\\N", "\n")
         .replace("\\n", "\n")
         .replace("\\h", "\u{00a0}")
@@ -76,6 +114,13 @@ pub fn parse_ass(input: &str, speakers: SpeakerPolicy) -> Result<CueDocument, Su
                 document.add_loss(
                     "position_style_removed",
                     "ASS styles and positioning are omitted",
+                );
+            } else if matches!(section.as_str(), "[fonts]" | "[graphics]")
+                || section.starts_with("[aegisub ")
+            {
+                document.add_loss(
+                    "metadata_removed",
+                    "ASS comments, effects or embedded sections are omitted",
                 );
             }
             continue;
@@ -124,16 +169,35 @@ pub fn parse_ass(input: &str, speakers: SpeakerPolicy) -> Result<CueDocument, Su
                 if body.trim().is_empty() {
                     continue;
                 }
+                if start >= end {
+                    return Err(SubtitleError::Invalid(
+                        "Cue times must be positive ranges ordered by start time",
+                    ));
+                }
+                let has_non_default_style = field("style")
+                    .is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"));
+                let has_non_zero_layer =
+                    field("layer").is_some_and(|l| !l.is_empty() && l.parse::<i64>() != Ok(0));
+                let has_non_zero_margin = ["marginl", "marginr", "marginv"]
+                    .into_iter()
+                    .any(|m| field(m).is_some_and(|v| !v.is_empty() && v.parse::<i64>() != Ok(0)));
+                if has_non_default_style || has_non_zero_layer || has_non_zero_margin {
+                    document.add_loss(
+                        "position_style_removed",
+                        "ASS styles and positioning are omitted",
+                    );
+                }
+                if field("effect").is_some_and(|e| !e.is_empty()) {
+                    document.add_loss(
+                        "metadata_removed",
+                        "ASS comments, effects or embedded sections are omitted",
+                    );
+                }
                 if let Some(name) = field("name").filter(|n| !n.is_empty()) {
                     document.add_loss("speaker_structure_removed", "Voice annotations lose structured speaker identity; prefix policy retains display labels only");
                     if speakers == SpeakerPolicy::Prefix {
                         body = format!("[{name}] {body}");
                     }
-                }
-                if start >= end {
-                    return Err(SubtitleError::Invalid(
-                        "Cue times must be positive ranges ordered by start time",
-                    ));
                 }
                 document.cues.push(Cue {
                     in_us: DecimalU64(start),
@@ -141,7 +205,10 @@ pub fn parse_ass(input: &str, speakers: SpeakerPolicy) -> Result<CueDocument, Su
                     text: body,
                 });
             }
-            "Comment" => document.add_loss("metadata_removed", "ASS comments are omitted"),
+            "Comment" => document.add_loss(
+                "metadata_removed",
+                "ASS comments, effects or embedded sections are omitted",
+            ),
             _ => {}
         }
     }

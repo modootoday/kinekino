@@ -20,6 +20,10 @@ kinekino-app.workspace = true
 name = "kinekino"
 path = "src/main.rs"
 
+[[test]]
+name = "frame_capture_hdr"
+path = "tests/frame_capture_hdr/main.rs"
+
 [dev-dependencies]
 png.workspace = true
 serde_json.workspace = true

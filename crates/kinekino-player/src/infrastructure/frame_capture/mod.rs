@@ -111,29 +111,35 @@ impl FfmpegFrameCapture {
         let ffprobe_version = ffprobe_program
             .as_ref()
             .and_then(|path| version(path, "ffprobe_version"));
-        let features_available = ffmpeg_program.as_ref().is_some_and(|tool| {
-            let encoders = process::run(
-                Command::new(tool).args(["-hide_banner", "-encoders"]),
-                Instant::now() + Duration::from_secs(2),
-                262144,
-            );
-            let filters = process::run(
-                Command::new(tool).args(["-hide_banner", "-filters"]),
-                Instant::now() + Duration::from_secs(2),
-                262144,
-            );
-            let contains = |output: &process::ProcessOutput, name: &str| {
-                String::from_utf8_lossy(&output.stdout)
-                    .lines()
-                    .any(|line| line.split_whitespace().nth(1) == Some(name))
-            };
-            let encoders = discovery::observe(encoders, "ffmpeg_encoders", &mut failures);
-            let filters = discovery::observe(filters, "ffmpeg_filters", &mut failures);
-            encoders.is_some_and(|output| contains(&output, "png"))
-                && filters.is_some_and(|output| {
-                    contains(&output, "select") && contains(&output, "showinfo")
-                })
-        });
+        let (features_available, hdr_tone_mapping) =
+            ffmpeg_program.as_ref().map_or((false, false), |tool| {
+                let encoders = process::run(
+                    Command::new(tool).args(["-hide_banner", "-encoders"]),
+                    Instant::now() + Duration::from_secs(2),
+                    262144,
+                );
+                let filters = process::run(
+                    Command::new(tool).args(["-hide_banner", "-filters"]),
+                    Instant::now() + Duration::from_secs(2),
+                    262144,
+                );
+                let contains = |output: &process::ProcessOutput, name: &str| {
+                    String::from_utf8_lossy(&output.stdout)
+                        .lines()
+                        .any(|line| line.split_whitespace().nth(1) == Some(name))
+                };
+                let encoders = discovery::observe(encoders, "ffmpeg_encoders", &mut failures);
+                let filters = discovery::observe(filters, "ffmpeg_filters", &mut failures);
+                let core_ok = encoders.is_some_and(|output| contains(&output, "png"))
+                    && filters.as_ref().is_some_and(|output| {
+                        contains(output, "select") && contains(output, "showinfo")
+                    });
+                let hdr_ok = core_ok
+                    && filters.as_ref().is_some_and(|output| {
+                        contains(output, "zscale") && contains(output, "tonemap")
+                    });
+                (core_ok, hdr_ok)
+            });
         let available = features_available
             && ffmpeg_version
                 .as_ref()
@@ -141,6 +147,7 @@ impl FfmpegFrameCapture {
             && ffprobe_version
                 .as_ref()
                 .is_some_and(|v| v.starts_with("ffprobe version "));
+        let hdr_tone_mapping = available && hdr_tone_mapping;
         Self {
             _tool_guards: guards,
             ffmpeg_program,
@@ -153,6 +160,12 @@ impl FfmpegFrameCapture {
                 ffmpeg_version,
                 ffprobe_version,
                 unavailable_reason: (!available).then(|| discovery::reason(&failures)),
+                hdr_tone_mapping,
+                hdr_mode: if hdr_tone_mapping {
+                    "tone_map_to_sdr".into()
+                } else {
+                    "unsupported".into()
+                },
             },
         }
     }
@@ -251,16 +264,23 @@ impl FfmpegFrameCapture {
             control,
             recovery,
         )?;
-        info.validate(request.source_pts_us.0)?;
+        info.validate_with_hdr(request.source_pts_us.0, self.capability.hdr_tone_mapping)?;
+        let hdr = info.hdr_classification();
+        let hdr_plan = hdr.hdr_detected.then(|| plan::HdrToneMapPlan {
+            transfer: info.color_transfer.as_deref().unwrap_or(""),
+            primaries: info.color_primaries.as_deref(),
+            color_space: info.color_space.as_deref(),
+        });
         let threshold = info.time_base.threshold(request.source_pts_us.0)?;
         let mut command = Command::new(self.ffmpeg_program.as_ref().unwrap());
         let seek_timestamp = seek::input_timestamp(info.start, request.source_pts_us.0);
-        command.args(plan::arguments(
+        command.args(plan::arguments_with_hdr(
             &input,
             demuxer,
             plan::Selection::AtOrAfter(threshold),
             seek_timestamp.as_deref(),
             2,
+            hdr_plan,
         )?);
         let decoded = process::run_with_recovery(
             &mut command,
@@ -299,7 +319,42 @@ impl FfmpegFrameCapture {
             }
             Ok(())
         })?;
-        Ok(CapturedFrame{output_path:request.output_path.clone(),requested_source_pts_us:request.source_pts_us,actual_source_pts_us:DecimalU64(actual),source_pts_ticks:ticks,source_time_base:time_base,width,height,output_bytes:decoded.stdout.len() as u64,output_sha256:Some(output_sha256),source_color_space:info.color_space,source_color_transfer:info.color_transfer,rotation_applied:false,source_rotation_degrees:info.rotation,subtitle_mode:"separate_tracks_excluded_burn_in_preserved".into(),limitations:vec!["First decoded source frame at or after requested PTS; not GUI current-frame capture".into(),"CPU RGB24 conversion; HDR tone mapping, ICC/sRGB tagging and player color parity are not validated".into(),"Source rotation is not applied; burn-in text cannot be removed".into()],dependency:self.capability.clone()})
+        let color_limitation = if hdr.hdr_detected {
+            "HDR source tone-mapped to BT.709 SDR RGB24 via FFmpeg zscale+tonemap(hable); output is SDR approximation without HDR metadata, ICC/sRGB tagging or player color parity"
+        } else if hdr.wide_gamut_or_10bit {
+            "Wide-gamut or 10-bit SDR source converted to 8-bit RGB24 without HDR tone mapping; ICC/sRGB tagging and player color parity are not validated"
+        } else {
+            "CPU RGB24 conversion; ICC/sRGB tagging and player color parity are not validated"
+        };
+        Ok(CapturedFrame {
+            output_path: request.output_path.clone(),
+            requested_source_pts_us: request.source_pts_us,
+            actual_source_pts_us: DecimalU64(actual),
+            source_pts_ticks: ticks,
+            source_time_base: time_base,
+            width,
+            height,
+            output_bytes: decoded.stdout.len() as u64,
+            output_sha256: Some(output_sha256),
+            source_color_space: info.color_space,
+            source_color_transfer: info.color_transfer,
+            source_color_primaries: info.color_primaries,
+            source_color_range: info.color_range,
+            source_pix_fmt: info.pix_fmt,
+            hdr_detected: hdr.hdr_detected,
+            hdr_format: hdr.hdr_format.map(str::to_owned),
+            tone_mapping_applied: hdr.hdr_detected,
+            tone_mapping_algorithm: hdr.hdr_detected.then(|| "hable_bt709_sdr".to_owned()),
+            rotation_applied: false,
+            source_rotation_degrees: info.rotation,
+            subtitle_mode: "separate_tracks_excluded_burn_in_preserved".into(),
+            limitations: vec![
+                "First decoded source frame at or after requested PTS; not GUI current-frame capture".into(),
+                color_limitation.into(),
+                "Source rotation is not applied; burn-in text cannot be removed".into(),
+            ],
+            dependency: self.capability.clone(),
+        })
     }
 }
 

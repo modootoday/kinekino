@@ -215,7 +215,12 @@ pub fn capabilities_with_control(
             control_available,
         )
     };
-    json!({"runtime":"in_process", "local_host_transport":"unsupported", "subtitles":{"formats":["srt","vtt"],"encoding":"utf-8","max_input_bytes":crate::application::subtitles::storage::MAX_SUBTITLE_BYTES,"overwrite":false,"loss_confirmation_required":true,"ass":"output_only","ocr":"unsupported"},"frame_capture":{"dependency":frame,"formats":["mp4","mkv","webm"],"output":"png","max_media_bytes":crate::domain::frame_capture::MAX_MEDIA_BYTES,"max_pixels":crate::domain::frame_capture::MAX_FRAME_PIXELS,"max_timeout_ms":120000,"selection":"first_source_pts_at_or_after_request","network":false,"overwrite":false,"hdr":"unsupported"}, "commands": COMMANDS.iter().map(|command| json!({"command":command,"status":if supported(command,files_available,frame.available) {"supported"} else {"unsupported"}})).collect::<Vec<_>>()})
+    let hdr_mode = if frame.hdr_tone_mapping {
+        "tone_map_to_sdr"
+    } else {
+        "unsupported"
+    };
+    json!({"runtime":"in_process", "local_host_transport":"unsupported", "subtitles":{"formats":["srt","vtt","ass"],"encoding":"utf-8","max_input_bytes":crate::application::subtitles::storage::MAX_SUBTITLE_BYTES,"overwrite":false,"loss_confirmation_required":true,"ass":"input_loss_confirmation","ocr":"unsupported"},"frame_capture":{"dependency":frame,"formats":["mp4","mkv","webm"],"output":"png","max_media_bytes":crate::domain::frame_capture::MAX_MEDIA_BYTES,"max_pixels":crate::domain::frame_capture::MAX_FRAME_PIXELS,"max_timeout_ms":120000,"selection":"first_source_pts_at_or_after_request","network":false,"overwrite":false,"hdr":hdr_mode}, "commands": COMMANDS.iter().map(|command| json!({"command":command,"status":if supported(command,files_available,frame.available) {"supported"} else {"unsupported"}})).collect::<Vec<_>>()})
 }
 
 /// Renders the README command table from [`COMMANDS`] (grouped by namespace).

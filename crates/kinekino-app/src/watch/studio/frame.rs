@@ -30,6 +30,11 @@ pub(super) fn capture_frame(
         output_sha256: data["output_sha256"].as_str().map(str::to_owned),
         color_space: data["source_color_space"].as_str().map(str::to_owned),
         color_transfer: data["source_color_transfer"].as_str().map(str::to_owned),
+        color_primaries: data["source_color_primaries"].as_str().map(str::to_owned),
+        hdr_detected: data["hdr_detected"].as_bool().unwrap_or(false),
+        hdr_format: data["hdr_format"].as_str().map(str::to_owned),
+        tone_mapping_applied: data["tone_mapping_applied"].as_bool().unwrap_or(false),
+        tone_mapping_algorithm: data["tone_mapping_algorithm"].as_str().map(str::to_owned),
         subtitle_mode: data["subtitle_mode"]
             .as_str()
             .unwrap_or("separate_tracks_excluded_burn_in_preserved")
