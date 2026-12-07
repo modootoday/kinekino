@@ -14,6 +14,7 @@ fn item(provider: &str, id: &str, title: &str) -> SourceItem {
         },
         title: title.into(),
         kind: SourceItemKind::Container,
+        thumbnail: None,
     }
 }
 
@@ -443,4 +444,62 @@ fn browse_retry_reloads_failed_listing_or_sources() {
     go(&mut c, Command::BrowseRetry);
     assert_eq!(c.view.browse_mood, "");
     assert_eq!(c.view.browse_rows.len(), PAGE);
+}
+
+#[test]
+fn browse_grid_fetches_thumbnails_off_ui_thread_and_clears_on_listing_change() {
+    use kinekino_core::source::ThumbnailImage;
+    struct Thumbs;
+    impl Catalog for Thumbs {
+        fn sources(&self) -> Vec<SourceItem> {
+            Fake.sources()
+        }
+        fn browse(&self, at: &SourceRef, page: u32) -> Result<SourcePage, SourceError> {
+            if at.id.is_empty() {
+                let mut ok = item(&at.provider, "series", "With Thumb");
+                ok.thumbnail = Some("https://media.example.test/ok.png".into());
+                let mut bad = item(&at.provider, "fail", "Bad Thumb");
+                bad.thumbnail = Some("https://media.example.test/bad.png".into());
+                return Ok(SourcePage {
+                    items: vec![ok, bad],
+                    next_page: None,
+                });
+            }
+            Fake.browse(at, page)
+        }
+        fn thumbnail(&self, _provider: &str, url: &str) -> Result<ThumbnailImage, SourceError> {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            if url.ends_with("ok.png") {
+                Ok(ThumbnailImage {
+                    width: 2,
+                    height: 2,
+                    rgba: vec![255; 16],
+                })
+            } else {
+                Err(SourceError::Unavailable("decode failed".into()))
+            }
+        }
+    }
+    let mut c = Controller::new(FakeEngine::default()).with_catalog(Box::new(Thumbs));
+    go(&mut c, Command::Browse);
+    go(&mut c, Command::BrowseLayout);
+    go(&mut c, Command::BrowseItem(0));
+    assert_eq!(c.view.browse_rows, vec!["With Thumb", "Bad Thumb"]);
+    assert!(
+        c.view
+            .browse_thumbs
+            .first()
+            .and_then(|t| t.as_ref())
+            .is_some()
+    );
+    assert!(
+        c.view
+            .browse_thumbs
+            .get(1)
+            .and_then(|t| t.as_ref())
+            .is_none()
+    );
+    // Switching listings clears stale thumbnails cleanly.
+    go(&mut c, Command::BrowseBack);
+    assert!(c.view.browse_thumbs.iter().all(Option::is_none));
 }

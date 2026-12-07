@@ -17,12 +17,26 @@ use studio::{StudioBridge, StudioRoots};
 fn usage(message: &str) -> (u8, String) {
     (
         2,
-        json!({"error": message, "usage": "kinekino watch [<file>] [--smoke] [--capture <file.png>] [--renderer cpu|gpu|gpu-allow-software]"})
+        json!({"error": message, "usage": "kinekino watch [<file>] [--smoke] [--capture <file.png>] [--renderer cpu|gpu|gpu-allow-software] [--width <px>] [--height <px>]"})
             .to_string(),
     )
 }
 
-pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
+fn parse_dim(flag: &str, value: Option<&str>) -> Result<u32, (u8, String)> {
+    let raw = value.ok_or_else(|| usage(&format!("{flag} needs a pixel integer")))?;
+    let n: u32 = raw
+        .parse()
+        .map_err(|_| usage(&format!("{flag} must be a positive integer (1..=8192)")))?;
+    if n == 0 || n > 8192 {
+        return Err(usage(&format!("{flag} must be between 1 and 8192")));
+    }
+    Ok(n)
+}
+
+fn parse_args(
+    args: &Args,
+    env: &crate::Env,
+) -> Result<(Options, StudioRoots, Option<PathBuf>), (u8, String)> {
     let mut options = Options::default();
     let mut roots = StudioRoots::from_env(env);
     let mut media = None;
@@ -34,16 +48,24 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
                 i += 1;
                 match args.get(i) {
                     Some(p) => options.capture = Some(PathBuf::from(p)),
-                    None => return usage("--capture needs a .png path"),
+                    None => return Err(usage("--capture needs a .png path")),
                 }
             }
             "--renderer" => {
                 i += 1;
                 match args.get(i).map(RendererChoice::parse) {
                     Some(Ok(choice)) => options.renderer = choice,
-                    Some(Err(msg)) => return usage(&msg),
-                    None => return usage("--renderer needs cpu, gpu, or gpu-allow-software"),
+                    Some(Err(msg)) => return Err(usage(&msg)),
+                    None => return Err(usage("--renderer needs cpu, gpu, or gpu-allow-software")),
                 }
+            }
+            "--width" => {
+                i += 1;
+                options.width = Some(parse_dim("--width", args.get(i))?);
+            }
+            "--height" => {
+                i += 1;
+                options.height = Some(parse_dim("--height", args.get(i))?);
             }
             "--model-root"
             | "--job-root"
@@ -54,7 +76,7 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
             | "--asset-project-root" => {
                 i += 1;
                 let Some(p) = args.get(i).map(PathBuf::from) else {
-                    return usage(&format!("{arg} needs a directory path"));
+                    return Err(usage(&format!("{arg} needs a directory path")));
                 };
                 match arg {
                     "--model-root" => roots.model_root = Some(p),
@@ -70,14 +92,16 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
             "--asset-build-config" => {
                 i += 1;
                 let Some(p) = args.get(i).map(PathBuf::from) else {
-                    return usage("--asset-build-config needs a file path");
+                    return Err(usage("--asset-build-config needs a file path"));
                 };
                 roots.asset_build_config = Some(p);
             }
             "--asset-build-config-sha256" => {
                 i += 1;
                 let Some(sha) = args.get(i) else {
-                    return usage("--asset-build-config-sha256 needs a sha256 hex digest");
+                    return Err(usage(
+                        "--asset-build-config-sha256 needs a sha256 hex digest",
+                    ));
                 };
                 roots.asset_build_config_sha256 = Some(sha.to_owned());
             }
@@ -85,23 +109,31 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
             "--job-endpoint" => {
                 i += 1;
                 let Some(ep) = args.get(i) else {
-                    return usage("--job-endpoint needs an endpoint id");
+                    return Err(usage("--job-endpoint needs an endpoint id"));
                 };
                 roots.job_endpoint = Some(ep.to_owned());
             }
             m if media.is_none() && !m.starts_with('-') => media = Some(PathBuf::from(m)),
-            other => return usage(&format!("watch: unexpected {other:?}")),
+            other => return Err(usage(&format!("watch: unexpected {other:?}"))),
         }
         i += 1;
     }
     if options.capture.is_some() && !options.smoke {
-        return usage("--capture needs --smoke");
+        return Err(usage("--capture needs --smoke"));
     }
     if let Some(m) = &media
         && !m.is_file()
     {
-        return usage(&format!("watch: no such file {}", m.display()));
+        return Err(usage(&format!("watch: no such file {}", m.display())));
     }
+    Ok((options, roots, media))
+}
+
+pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
+    let (mut options, roots, media) = match parse_args(args, env) {
+        Ok(parsed) => parsed,
+        Err(err) => return err,
+    };
     // Audio stays on for real viewing; smoke runs are silent.
     let engine = match LibMpvSurface::new(None, options.smoke) {
         Ok(e) => e,
@@ -149,5 +181,32 @@ pub fn run(args: &Args, env: &crate::Env) -> (u8, String) {
             .to_string(),
         ),
         Err(e) => (1, json!({"error": e}).to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn watch_parses_width_and_height_and_rejects_invalid() {
+        let env = crate::Env::from_pairs::<[(&str, &str); 0], _, _>([]);
+        let (opts, _, _) = parse_args(
+            &Args::new(["watch", "--width", "960", "--height", "540", "--smoke"]),
+            &env,
+        )
+        .unwrap();
+        assert_eq!((opts.width, opts.height), (Some(960), Some(540)));
+
+        for bad in [
+            vec!["watch", "--width", "0"],
+            vec!["watch", "--height", "abc"],
+            vec!["watch", "--width", "99999"],
+            vec!["watch", "--width"],
+            vec!["watch", "--height"],
+        ] {
+            let (code, _) = run(&Args::new(bad.clone()), &env);
+            assert_eq!(code, 2, "expected usage exit 2 for {bad:?}");
+        }
     }
 }

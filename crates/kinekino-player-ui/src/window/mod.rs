@@ -53,6 +53,8 @@ pub struct Options {
     pub renderer: RendererChoice,
     pub initial_media: Option<PathBuf>,
     pub expect_media: bool,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
 }
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Report {
@@ -120,10 +122,7 @@ impl<E: Engine> Shared<E> {
         if !self.due() || !self.session.fits(&self.controller.view) {
             return Ok(HostEffects::default());
         }
-        let props = self
-            .dirty
-            .then(|| self.session.props(&self.controller.view));
-        self.dirty = false;
+        let props = self.take_commit_props();
         let capture = self.capture.take();
         let shown = self.controller.view.browse_listing;
         let fresh = std::mem::replace(&mut self.listing, shown) != shown;
@@ -131,6 +130,7 @@ impl<E: Engine> Shared<E> {
         let ready = std::mem::take(&mut self.ready);
         let (texture, engine) = (&mut self.texture, &mut self.controller.engine);
         let (session, view, focus) = (&mut self.session, &self.controller.view, &mut self.focus);
+        let dirty = &mut self.dirty;
         let (captured, receipt) = self
             .handle
             .try_reproject(stamp, |doc| -> Result<bool, String> {
@@ -138,7 +138,7 @@ impl<E: Engine> Shared<E> {
                     session.sync_studio_inputs(doc, view);
                     doc.update_module_props(props)?;
                 }
-                typing::sync_focus(doc, view, focus);
+                *dirty |= typing::sync_focus(doc, view, focus);
                 if fresh {
                     typing::to_top(doc);
                 }
@@ -445,6 +445,7 @@ impl<E: Engine> ApplicationHandler for App<E> {
             WindowEvent::PointerMoved { .. }
                 | WindowEvent::PointerButton { .. }
                 | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::Ime(..)
                 | WindowEvent::MouseWheel { .. }
         ) {
             let mut shared = self.shared.borrow_mut();
@@ -454,6 +455,8 @@ impl<E: Engine> ApplicationHandler for App<E> {
         }
         match &event {
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
+            WindowEvent::Ime(ime) => self.shared.borrow_mut().on_ime(ime),
+            WindowEvent::Focused(false) => self.shared.borrow_mut().clear_ime(),
             WindowEvent::KeyboardInput { event: key, .. }
                 if self
                     .shared
@@ -466,6 +469,7 @@ impl<E: Engine> ApplicationHandler for App<E> {
             _ => {}
         }
         self.driver.window_event(event_loop, id, event);
+        self.shared.borrow_mut().sync_ime_blur();
         self.tick(event_loop);
     }
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -482,19 +486,19 @@ impl<E: Engine> ApplicationHandler for App<E> {
 }
 
 pub fn run<E: Engine>(mut controller: Controller<E>, options: Options) -> Result<Report, String> {
-    let mut initial_open = if let Some(path) = options.initial_media.as_deref() {
-        controller.stage_open(path);
+    let viewport = crate::session::resolve_viewport(options.width, options.height)?;
+    let mut initial_open = options.initial_media.as_deref().is_some_and(|p| {
+        controller.stage_open(p);
         true
-    } else {
-        false
-    };
+    });
     let mut controller = Some(controller);
     let mut report = Report::default();
     let mut event_loop = blitz_shell::create_default_event_loop();
     let mut capture = options.capture.clone();
     loop {
         let mut current = controller.take().ok_or("player controller lost")?;
-        let (session, document) = Session::mount_with(&current.view, options.mockup.as_ref())?;
+        let (session, document) =
+            Session::mount_with_viewport(&current.view, options.mockup.as_ref(), viewport.clone())?;
         current.remounted();
         let handle = NativeDocumentHandle::new(document, 1).map_err(|e| e.to_string())?;
         let preparation = NativeWindowPreparation::<NoChild>::new(

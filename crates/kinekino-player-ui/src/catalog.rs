@@ -2,6 +2,7 @@
 //! knows only `kinekino_core::source` types; the app wires the plugin host in.
 use kinekino_core::source::{
     SourceCapability, SourceError, SourceItem, SourcePage, SourceRef, StreamCandidate,
+    ThumbnailImage,
 };
 
 /// Row slots of the browse list (fixed, no remount). Pages append into them and the
@@ -23,6 +24,10 @@ pub trait Catalog: Send + Sync {
     /// declared media hosts.
     fn resolve(&self, _playable: &SourceRef) -> Result<Vec<StreamCandidate>, SourceError> {
         Err(SourceError::Unsupported(SourceCapability::Resolve))
+    }
+    /// Fetches and decodes one item thumbnail within the provider's `media_hosts` policy.
+    fn thumbnail(&self, _provider: &str, _url: &str) -> Result<ThumbnailImage, SourceError> {
+        Err(SourceError::Unsupported(SourceCapability::Browse))
     }
 }
 

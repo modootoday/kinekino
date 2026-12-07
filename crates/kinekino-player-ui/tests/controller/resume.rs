@@ -316,6 +316,7 @@ fn remote_item(id: &str, title: &str, kind: SourceItemKind) -> SourceItem {
         },
         title: title.into(),
         kind,
+        thumbnail: None,
     }
 }
 

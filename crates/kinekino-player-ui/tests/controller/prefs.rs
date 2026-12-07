@@ -56,6 +56,7 @@ fn with_prefs_applies_saved_volume_mute_speed_and_auto_next() {
         muted: true,
         speed: 1.5,
         auto_next: true,
+        browse_grid: false,
     };
     let shared = Shared::with(saved);
     let c = Controller::new(FakeEngine::default()).with_prefs(Box::new(shared.clone()));
@@ -109,6 +110,7 @@ fn close_saves_current_prefs() {
             muted: true,
             speed: 2.0,
             auto_next: true,
+            browse_grid: false,
         }
     );
 }
@@ -123,4 +125,24 @@ fn failing_prefs_store_does_not_block_commands() {
     c.apply(Command::Mute);
     assert!(c.view.muted);
     c.apply(Command::Close);
+}
+
+#[test]
+fn browse_grid_pref_restores_and_persists_on_layout_toggle_and_close() {
+    let saved = PlayerPrefs {
+        browse_grid: true,
+        ..PlayerPrefs::default()
+    };
+    let shared = Shared::with(saved);
+    let mut c = Controller::new(FakeEngine::default()).with_prefs(Box::new(shared.clone()));
+    assert!(c.view.browse_grid);
+    c.apply(Command::BrowseLayout);
+    assert!(!c.view.browse_grid);
+    assert!(!shared.current().browse_grid);
+    c.apply(Command::BrowseLayout);
+    assert!(c.view.browse_grid);
+    assert!(shared.current().browse_grid);
+    c.view.browse_grid = false;
+    c.apply(Command::Close);
+    assert!(!shared.current().browse_grid);
 }

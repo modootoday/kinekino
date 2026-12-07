@@ -195,3 +195,72 @@ fn browse_sources_list_container_insets_rows_for_focus_outline() {
         "#br0 must have >=2px inset inside #browseLists (left={left_inset}, top={top_inset}, right={right_inset}) so 4-sided focus outline is not clipped"
     );
 }
+
+#[test]
+fn grid_mode_uploads_thumbnail_raster_and_list_mode_hides_it() {
+    use blitz_dom::node::{ImageData, SpecialElementData};
+    use kinekino_core::source::ThumbnailImage;
+    use kinekino_player_ui::VideoTexture;
+    let mut view = View {
+        browsing: true,
+        browse_heading: "com.example.fixture".into(),
+        browse_rows: vec!["Work 0".into(), "Work 1".into()],
+        browse_grid: true,
+        browse_thumbs: vec![
+            Some(ThumbnailImage {
+                width: 2,
+                height: 2,
+                rgba: vec![255; 16],
+            }),
+            None,
+        ],
+        browse_thumb_rev: 1,
+        ..View::default()
+    };
+    let (_, mut doc) = Session::mount(&view).unwrap();
+    doc.update_module_props(meari_props(&view)).unwrap();
+    let mut tex = VideoTexture::default();
+    assert!(tex.sync_studio(&mut doc, &view).unwrap());
+    let base = &*doc.renderer.document;
+    let thumb0 = base.query_selector("#brThumb0").unwrap().unwrap();
+    let node0 = base.get_node(thumb0).unwrap();
+    assert!(node0.attr(blitz_dom::local_name!("hidden")).is_none());
+    assert!(matches!(
+        node0.element_data().unwrap().special_data,
+        SpecialElementData::Image(ref img) if matches!(**img, ImageData::Raster(ref r) if r.width == 2 && r.height == 2)
+    ));
+    let thumb1 = base.query_selector("#brThumb1").unwrap().unwrap();
+    assert!(
+        base.get_node(thumb1)
+            .unwrap()
+            .attr(blitz_dom::local_name!("hidden"))
+            .is_some()
+    );
+    // Switching to list mode hides thumbnail slot.
+    view.browse_grid = false;
+    doc.update_module_props(meari_props(&view)).unwrap();
+    let base = &*doc.renderer.document;
+    let thumb0 = base.query_selector("#brThumb0").unwrap().unwrap();
+    assert!(
+        base.get_node(thumb0)
+            .unwrap()
+            .attr(blitz_dom::local_name!("hidden"))
+            .is_some()
+    );
+}
+
+#[test]
+fn mount_with_viewport_sets_custom_dimensions() {
+    let view = View::default();
+    let (_, doc) = Session::mount_with_viewport(
+        &view,
+        None,
+        meari_native::domain::Viewport {
+            width: 960,
+            height: 540,
+            dark: true,
+        },
+    )
+    .unwrap();
+    assert_eq!((doc.viewport.width, doc.viewport.height), (960, 540));
+}

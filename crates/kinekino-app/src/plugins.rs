@@ -4,7 +4,7 @@ use crate::Env;
 use kinekino_core::platform::process::SandboxNetwork;
 use kinekino_core::source::{
     SourceCapability, SourceError, SourceItem, SourceItemKind, SourcePage, SourceProvider,
-    SourceRef, StreamCandidate,
+    SourceRef, StreamCandidate, ThumbnailImage,
 };
 use kinekino_player_ui::Catalog;
 use kinekino_source_host::plugin_host::{
@@ -109,6 +109,7 @@ impl Catalog for PluginCatalog {
                     },
                     title: id,
                     kind: SourceItemKind::Container,
+                    thumbnail: None,
                 }
             })
             .collect()
@@ -128,5 +129,10 @@ impl Catalog for PluginCatalog {
 
     fn resolve(&self, playable: &SourceRef) -> Result<Vec<StreamCandidate>, SourceError> {
         self.provider(&playable.provider)?.resolve(playable)
+    }
+
+    fn thumbnail(&self, provider: &str, url: &str) -> Result<ThumbnailImage, SourceError> {
+        let source = self.provider(provider)?;
+        kinekino_source_host::plugin_host::fetch_thumbnail(source.manifest(), url)
     }
 }

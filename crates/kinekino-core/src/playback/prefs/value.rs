@@ -15,6 +15,7 @@ pub struct PlayerPrefs {
     pub muted: bool,
     pub speed: f64,
     pub auto_next: bool,
+    pub browse_grid: bool,
 }
 
 impl Default for PlayerPrefs {
@@ -24,6 +25,7 @@ impl Default for PlayerPrefs {
             muted: false,
             speed: 1.0,
             auto_next: false,
+            browse_grid: false,
         }
     }
 }
@@ -36,6 +38,7 @@ impl PlayerPrefs {
             muted: self.muted,
             speed: round2(self.speed.clamp(SPEED_MIN, SPEED_MAX)),
             auto_next: self.auto_next,
+            browse_grid: self.browse_grid,
         }
     }
 
@@ -75,11 +78,12 @@ mod tests {
             muted: true,
             speed: 0.01,
             auto_next: true,
+            browse_grid: true,
         }
         .clamped();
         assert_eq!(p.volume, 100.0);
         assert_eq!(p.speed, SPEED_MIN);
-        assert!(p.muted && p.auto_next);
+        assert!(p.muted && p.auto_next && p.browse_grid);
     }
 
     #[test]

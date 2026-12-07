@@ -42,6 +42,7 @@ pub fn check_player_prefs_store(store: &mut dyn PlayerPrefsStore) -> PortResult<
         muted: true,
         speed: 1.25,
         auto_next: true,
+        browse_grid: true,
     };
     store.save(&changed)?;
     let loaded = store.load()?;

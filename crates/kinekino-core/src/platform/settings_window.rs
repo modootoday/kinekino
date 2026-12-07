@@ -24,6 +24,17 @@ pub trait SettingsWindowPort {
         smoke: bool,
         on_message: &mut dyn FnMut(&str) -> WindowReply,
     ) -> io::Result<()>;
+
+    fn run_with_size(
+        &self,
+        title: &str,
+        smoke: bool,
+        _width: Option<u32>,
+        _height: Option<u32>,
+        on_message: &mut dyn FnMut(&str) -> WindowReply,
+    ) -> io::Result<()> {
+        self.run(title, smoke, on_message)
+    }
 }
 
 /// Adapter for OSes without a settings window yet.

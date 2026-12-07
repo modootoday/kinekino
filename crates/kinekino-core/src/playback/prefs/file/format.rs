@@ -14,6 +14,8 @@ struct Document {
     muted: bool,
     speed: f64,
     auto_next: bool,
+    #[serde(default)]
+    browse_grid: bool,
 }
 
 /// What a file body turned out to be.
@@ -39,6 +41,7 @@ pub fn decode(body: &[u8]) -> Decoded {
                     muted: doc.muted,
                     speed: doc.speed,
                     auto_next: doc.auto_next,
+                    browse_grid: doc.browse_grid,
                 };
                 match prefs.checked() {
                     Ok(prefs) => Decoded::V1(prefs),
@@ -59,6 +62,7 @@ pub fn encode(prefs: &PlayerPrefs) -> serde_json::Result<Vec<u8>> {
         muted: prefs.muted,
         speed: prefs.speed,
         auto_next: prefs.auto_next,
+        browse_grid: prefs.browse_grid,
     };
     serde_json::to_vec(&doc)
 }
@@ -74,6 +78,7 @@ mod tests {
             muted: true,
             speed: 1.25,
             auto_next: true,
+            browse_grid: false,
         };
         let body = encode(&prefs).unwrap();
         assert_eq!(decode(&body), Decoded::V1(prefs));

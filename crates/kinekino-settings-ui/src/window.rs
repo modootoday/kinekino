@@ -158,6 +158,11 @@ enum Smoke {
     Reported,
 }
 
+/// Returns whether an Escape key press should close/cancel in the Settings window.
+pub fn should_handle_escape(ime_composing: bool, pressed_escape: bool) -> bool {
+    !ime_composing && pressed_escape
+}
+
 struct App<'a> {
     driver: NativeWindowDriver,
     shared: Rc<RefCell<Shared>>,
@@ -166,6 +171,8 @@ struct App<'a> {
     closing: Option<PathBuf>,
     /// OS frame turned off; the product caption is the title bar.
     undecorated: bool,
+    /// Active IME preedit composition state (suppresses Escape close while composing).
+    ime_composing: bool,
     /// Last press on the caption row, for double-click maximize.
     caption_press: Option<Instant>,
     /// Caption maximize state against what the window manager reports.
@@ -400,14 +407,22 @@ impl ApplicationHandler for App<'_> {
     }
     fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, id: WindowId, event: WindowEvent) {
         self.undecorate_once();
-        if let WindowEvent::KeyboardInput { event: key, .. } = &event
-            && key.state == ElementState::Pressed
-            && !key.repeat
-            && is_escape(key)
-        {
-            self.handle_escape();
-            self.tick(event_loop);
-            return;
+        match &event {
+            WindowEvent::Ime(ime) => {
+                self.ime_composing =
+                    matches!(ime, winit::event::Ime::Preedit(s, _) if !s.is_empty());
+            }
+            WindowEvent::Focused(false) => self.ime_composing = false,
+            WindowEvent::KeyboardInput { event: key, .. }
+                if key.state == ElementState::Pressed
+                    && !key.repeat
+                    && should_handle_escape(self.ime_composing, is_escape(key)) =>
+            {
+                self.handle_escape();
+                self.tick(event_loop);
+                return;
+            }
+            _ => {}
         }
         if self.caption_pointer(&event) {
             self.tick(event_loop);
@@ -437,6 +452,18 @@ impl SettingsWindowPort for MeariSettingsWindow {
         smoke: bool,
         on_message: &mut dyn FnMut(&str) -> WindowReply,
     ) -> io::Result<()> {
+        self.run_with_size(title, smoke, None, None, on_message)
+    }
+
+    fn run_with_size(
+        &self,
+        title: &str,
+        smoke: bool,
+        width: Option<u32>,
+        height: Option<u32>,
+        on_message: &mut dyn FnMut(&str) -> WindowReply,
+    ) -> io::Result<()> {
+        let viewport = crate::session::resolve_viewport(width, height).map_err(other)?;
         let reply = on_message(r#"{"op":"page"}"#);
         let body: Value =
             serde_json::from_str(reply.json.as_deref().unwrap_or("null")).map_err(other)?;
@@ -448,7 +475,7 @@ impl SettingsWindowPort for MeariSettingsWindow {
             }
             return Err(other(format!("settings page unavailable: {errors}")));
         };
-        let (session, document) = Session::mount(page).map_err(other)?;
+        let (session, document) = Session::mount_with_viewport(page, viewport).map_err(other)?;
         let handle = NativeDocumentHandle::new(document, 1).map_err(other)?;
         let shared = Rc::new(RefCell::new(Shared {
             session,
@@ -478,6 +505,7 @@ impl SettingsWindowPort for MeariSettingsWindow {
             smoke: if smoke { Smoke::FirstFrame } else { Smoke::Off },
             closing: None,
             undecorated: false,
+            ime_composing: false,
             caption_press: None,
             maximize: crate::MaximizeFollow::default(),
         };

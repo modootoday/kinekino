@@ -50,6 +50,10 @@ pub struct View {
     pub browse_heading: String,
     /// At most `BROWSE_ROWS` titles of the current listing.
     pub browse_rows: Vec<String>,
+    /// Decoded RGBA8 thumbnails aligned by index with `browse_rows`.
+    pub browse_thumbs: Vec<Option<kinekino_core::source::ThumbnailImage>>,
+    /// Bumped whenever `browse_thumbs` clears or receives an image.
+    pub browse_thumb_rev: u64,
     /// Bumped when a new listing replaces the rows (not on 더 보기), so the window
     /// scrolls the list back to its top.
     pub browse_listing: u64,
@@ -99,6 +103,8 @@ impl Default for View {
             browsing: false,
             browse_heading: String::new(),
             browse_rows: Vec::new(),
+            browse_thumbs: Vec::new(),
+            browse_thumb_rev: 0,
             browse_listing: 0,
             browse_more: false,
             browse_status: String::new(),
@@ -506,6 +512,8 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
     ]);
     for i in 0..BROWSE_ROWS {
         let row = view.browse_rows.get(i);
+        let has_thumb =
+            view.browse_grid && view.browse_thumbs.get(i).and_then(|t| t.as_ref()).is_some();
         out.insert(
             format!("brText{i}"),
             Prop::Text(row.cloned().unwrap_or_default()),
@@ -515,6 +523,8 @@ pub fn props(view: &View) -> BTreeMap<String, Prop> {
             format!("brTab{i}"),
             tab(viewing && view.browsing && row.is_some()),
         );
+        out.insert(format!("hasBrThumb{i}"), Prop::Bool(has_thumb));
+        out.insert(format!("noBrThumb{i}"), Prop::Bool(!has_thumb));
     }
     for i in 0..view.playlist.len() {
         let current = view.current == Some(i);

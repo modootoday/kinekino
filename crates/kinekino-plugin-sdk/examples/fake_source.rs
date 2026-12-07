@@ -23,6 +23,7 @@ fn item(id: String, title: String, kind: ItemKind) -> Item {
         },
         title,
         kind: Some(kind),
+        thumbnail: None,
     }
 }
 

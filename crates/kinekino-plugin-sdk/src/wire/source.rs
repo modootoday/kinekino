@@ -26,6 +26,9 @@ pub struct Item {
     /// What selecting the item opens. Absent (older plugins): a container.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<ItemKind>,
+    /// Optional thumbnail URL for grid display (validated against `media_hosts` by the host).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
 }
 
 /// What a listed item is to the host. How a site groups its works is the plugin's
