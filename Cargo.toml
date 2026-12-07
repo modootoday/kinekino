@@ -42,7 +42,7 @@ ttf-parser = { version = "=0.25.1", default-features = false }
 webview2-com = "0.39.1"
 windows = "=0.62.2"
 windows-core = "=0.62.2"
-wry = "0.57.0"
+wry = "0.58.2"
 raw-window-handle = { version = "0.6.2", features = ["std"] }
 x11rb = "0.14.0"
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
