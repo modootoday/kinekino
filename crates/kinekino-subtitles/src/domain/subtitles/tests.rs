@@ -226,3 +226,12 @@ fn ass_input_reports_effect_non_default_style_margin_vector_drawing_and_embedded
         );
     }
 }
+
+#[test]
+fn ass_input_strips_large_drawing_scale_without_u32_overflow() {
+    let input = "[Script Info]\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello{\\p99999999999}m 0 0{\\p0}World\n";
+    let doc = super::parser::parse(input, SubtitleFormat::Ass, SpeakerPolicy::Omit).unwrap();
+    assert_eq!(doc.cues.len(), 1);
+    assert_eq!(doc.cues[0].text, "HelloWorld");
+    assert!(doc.losses.iter().any(|l| l.code == "markup_removed"));
+}

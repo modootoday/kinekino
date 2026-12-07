@@ -50,7 +50,7 @@ fn hdr_filter_suffix(plan: HdrToneMapPlan<'_>) -> Result<String, ApiError> {
         }
     };
     Ok(format!(
-        "zscale=tin={tin}:pin={pin}:min={min}:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=rgb24"
+        "zscale=tin={tin}:pin={pin}:min={min}:p={pin}:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=rgb24"
     ))
 }
 
@@ -210,7 +210,9 @@ mod tests {
             .find_map(|w| (w[0] == "-vf").then(|| w[1].to_string_lossy().into_owned()))
             .unwrap();
         assert!(vf.starts_with("select=gte(pts\\,1000),showinfo,"));
-        assert!(vf.contains("zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:t=linear:npl=100"));
+        assert!(
+            vf.contains("zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:p=bt2020:t=linear:npl=100")
+        );
         assert!(vf.contains("tonemap=tonemap=hable:desat=0"));
         assert!(vf.ends_with("zscale=t=bt709:m=bt709:r=tv,format=rgb24"));
 
@@ -231,6 +233,10 @@ mod tests {
             .windows(2)
             .find_map(|w| (w[0] == "-vf").then(|| w[1].to_string_lossy().into_owned()))
             .unwrap();
-        assert!(hlg_vf.contains("zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc"));
+        assert!(
+            hlg_vf.contains(
+                "zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc:p=bt2020:t=linear:npl=100"
+            )
+        );
     }
 }

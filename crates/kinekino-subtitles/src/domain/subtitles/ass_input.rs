@@ -41,8 +41,7 @@ fn update_drawing_state(tags: &str, drawing: &mut bool) {
                 j += 1;
             }
             if j > i + 2 {
-                let scale: u32 = tags[i + 2..j].parse().unwrap_or(0);
-                *drawing = scale > 0;
+                *drawing = tags[i + 2..j].bytes().any(|b| b != b'0');
                 i = j;
                 continue;
             }
