@@ -30,11 +30,16 @@ struct NativeFilePin {
     pin: PinLiteral,
     startup: bool,
 }
+const WORKER_BINARY_NAME: &str = match std::env::consts::EXE_SUFFIX.as_bytes() {
+    b".exe" => "media-vad-worker.exe",
+    _ => "media-vad-worker",
+};
+
 struct NativePins {
     modules: &'static [NativeFilePin],
     notices: &'static [NativeFilePin],
     system_module_names: &'static [&'static str],
-    minimum_windows_build: u32,
+    minimum_os_build: u32,
 }
 pub enum ProductArtifactRole {
     Model,
@@ -51,7 +56,7 @@ pub struct ProductArtifact {
 pub struct ProductNativeDeployment {
     pub artifacts: Vec<ProductArtifact>,
     pub system_module_names: Vec<String>,
-    pub minimum_windows_build: u32,
+    pub minimum_os_build: u32,
 }
 // Deliberately unset: existing cache/review samples are not a product release.
 // Parent packaging may fill this ONE selection only after explicit product pin
@@ -89,7 +94,7 @@ impl ConfiguredVadRelease {
                         role: ProductArtifactRole::License,
                     },
                     ProductArtifact {
-                        name: "media-vad-worker.exe",
+                        name: WORKER_BINARY_NAME,
                         pin: pins.worker.value()?,
                         role: ProductArtifactRole::Worker,
                     },
@@ -115,7 +120,7 @@ impl ConfiguredVadRelease {
                         .iter()
                         .map(|s| (*s).into())
                         .collect(),
-                    minimum_windows_build: d.minimum_windows_build,
+                    minimum_os_build: d.minimum_os_build,
                 })
             })
             .transpose()?;
@@ -136,7 +141,7 @@ impl ConfiguredVadRelease {
         &self.manifest
     }
     pub fn native_deployment(&self) -> Result<&ProductNativeDeployment, ApiError> {
-        self.native.as_ref().ok_or_else(||ApiError::new(ErrorCode::NeedsInput,"Product-owned native files/notices, supported Windows baseline and load phases are not configured"))
+        self.native.as_ref().ok_or_else(||ApiError::new(ErrorCode::NeedsInput,"Product-owned native files/notices, supported OS baseline and load phases are not configured"))
     }
 }
 impl ProfileAdmission for ConfiguredVadRelease {

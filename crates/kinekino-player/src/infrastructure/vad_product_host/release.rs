@@ -27,7 +27,7 @@ impl OpenedProductRelease {
     pub(super) fn open(root: &Path) -> Result<Self, ApiError> {
         let release = Arc::new(ConfiguredVadRelease::configured()?);
         let native = release.native_deployment()?;
-        if native.minimum_windows_build == 0
+        if native.minimum_os_build == 0
             || native.system_module_names.is_empty()
             || !native
                 .artifacts
@@ -89,7 +89,7 @@ impl OpenedProductRelease {
                 || !file
                     .name
                     .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+'))
                 || names.iter().any(|n| n.eq_ignore_ascii_case(file.name))
                 || ids.contains(&file.pin.id().to_owned())
                 || !decoded.artifacts().contains(&file.pin)
@@ -162,7 +162,7 @@ impl OpenedProductRelease {
             modules: dependencies,
             notices,
             system_module_names: native.system_module_names.clone(),
-            minimum_windows_build: native.minimum_windows_build,
+            minimum_os_build: native.minimum_os_build,
         })?;
         Ok(Self {
             root: root.into(),

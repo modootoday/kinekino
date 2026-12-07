@@ -39,7 +39,7 @@ fn deployment_with_notices(sizes: &[u64]) -> ChildNativeDeployment {
             })
             .collect(),
         system_module_names: vec!["ntdll.dll".into()],
-        minimum_windows_build: 1,
+        minimum_os_build: 1,
     }
 }
 #[test]
@@ -196,8 +196,8 @@ fn fixed_native_expectations_survive_delegation_without_becoming_a_grant() {
                 path: "C:/technical-only/notice.txt".into(),
                 pin: pin("notice", 'f'),
             }],
-            system_module_names: vec!["ntdll.dll".into()],
-            minimum_windows_build: 1,
+            system_module_names: vec!["ntdll.dll".into(), "libstdc++.so.6".into()],
+            minimum_os_build: 1,
         })
         .unwrap();
     let request = pin("request", 'd');
@@ -210,6 +210,23 @@ fn fixed_native_expectations_survive_delegation_without_becoming_a_grant() {
     assert_eq!(d.modules[0].file.pin.id(), "directml");
     assert!(d.modules[0].required_at_startup);
     assert_eq!(d.notices[0].pin.id(), "notice");
-    assert_eq!(d.system_module_names, ["ntdll.dll"]);
-    assert_eq!(d.minimum_windows_build, 1);
+    assert_eq!(d.system_module_names, ["ntdll.dll", "libstdc++.so.6"]);
+    assert_eq!(d.minimum_os_build, 1);
+
+    let mut legacy: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let deployment = legacy["deployment"].as_object_mut().unwrap();
+    let build = deployment.remove("minimum_os_build").unwrap();
+    deployment.insert("minimum_windows_build".into(), build);
+    let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+    let legacy_pin = ArtifactPin::new(
+        pin.id().into(),
+        kinekino_media_contracts::hex_lower(sha2::Sha256::digest(&legacy_bytes)),
+        DecimalU64(legacy_bytes.len() as u64),
+    )
+    .unwrap();
+    let legacy_child = decode_parent_configuration(&legacy_bytes, &legacy_pin, &request).unwrap();
+    assert_eq!(
+        legacy_child.native_deployment().unwrap().minimum_os_build,
+        1
+    );
 }

@@ -151,9 +151,14 @@ pub fn serve_parent_configured_native_request(
                     .request
                     .parent()
                     .ok_or_else(|| changed("Original attempt root missing"))?;
-                let config = guarded.configuration.native_deployment().ok_or_else(|| kinekino_media_contracts::errors::ApiError::new(kinekino_media_contracts::errors::ErrorCode::NeedsInput, "Parent-owned native deployment, notice pins and Windows baseline are missing"))?;
+                let config = guarded.configuration.native_deployment().ok_or_else(|| {
+                    kinekino_media_contracts::errors::ApiError::new(
+                        kinekino_media_contracts::errors::ErrorCode::NeedsInput,
+                        "Parent-owned native deployment, notice pins and OS baseline are missing",
+                    )
+                })?;
                 let deployment = native_deployment(&guarded.configuration, config, root);
-                let runtime = crate::infrastructure::WindowsLoadedRuntimeAdmission::new(
+                let runtime = crate::infrastructure::PlatformLoadedRuntimeAdmission::new(
                     &deployment,
                     control,
                 )?;
@@ -225,6 +230,6 @@ fn native_deployment(
             })
             .collect(),
         system_module_names: config.system_module_names.clone(),
-        minimum_windows_build: config.minimum_windows_build,
+        minimum_os_build: config.minimum_os_build,
     }
 }

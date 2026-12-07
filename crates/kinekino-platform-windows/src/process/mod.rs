@@ -1,6 +1,7 @@
 //! Windows child-process policy adapter.
 pub mod clock;
 pub mod ownership;
+pub mod runtime_modules;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 

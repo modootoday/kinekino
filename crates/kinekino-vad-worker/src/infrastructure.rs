@@ -8,10 +8,8 @@ mod runtime_admission;
 #[cfg(feature = "native-ort")]
 pub use ort_engine::OrtVadEngine;
 pub use runtime_admission::LoadedRuntimeAdmission;
-#[cfg(windows)]
-#[path = "infrastructure/windows_loaded_runtime.rs"]
-mod windows_loaded_runtime;
-#[cfg(windows)]
-pub use windows_loaded_runtime::{
-    FixedNativeDeployment, ModulePhase, NativeModule, PinnedFile, WindowsLoadedRuntimeAdmission,
+#[path = "infrastructure/loaded_runtime/mod.rs"]
+mod loaded_runtime;
+pub use loaded_runtime::{
+    FixedNativeDeployment, ModulePhase, NativeModule, PinnedFile, PlatformLoadedRuntimeAdmission,
 };

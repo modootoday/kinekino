@@ -3,6 +3,7 @@ pub mod clock;
 pub mod font_cache;
 pub mod ipc;
 pub mod process;
+pub mod runtime_modules;
 pub mod settings_window;
 pub mod window;
 
@@ -151,6 +152,8 @@ pub trait OsPolicy: Send + Sync {
     fn counter(&self) -> &dyn clock::ParentCounter;
     /// Native window port (ADR 0009).
     fn window(&self) -> &dyn window::WindowPort;
+    /// Runtime-module observation and native-binary baseline port.
+    fn runtime_modules(&self) -> &dyn runtime_modules::RuntimeModules;
 }
 
 static OS: std::sync::OnceLock<&'static dyn OsPolicy> = std::sync::OnceLock::new();
