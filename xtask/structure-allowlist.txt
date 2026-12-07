@@ -200,8 +200,6 @@ file-and-dir crates/kinekino-vad-executor/src/infrastructure/worker_control.rs
 file-and-dir crates/kinekino-vad-worker/src/control.rs
 file-and-dir crates/kinekino-vad-worker/src/entry.rs
 file-and-dir crates/kinekino-vad-worker/src/infrastructure.rs
-file-and-dir crates/kinekino-vad-worker/src/infrastructure/windows_loaded_runtime.rs
-file-and-dir crates/kinekino-vad-worker/src/infrastructure/windows_loaded_runtime/files.rs
 file-and-dir crates/kinekino-vad-worker/src/parent_configuration.rs
 file-and-dir crates/kinekino-vad-worker/src/payload_tests.rs
 file-and-dir crates/kinekino-vad-worker/src/production.rs
@@ -316,7 +314,6 @@ r-cfg crates/kinekino-player/tests/timeline_video_production_actual.rs
 r-cfg crates/kinekino-process/tests/windows_family.rs
 r-cfg crates/kinekino-source-host/src/lib.rs
 r-cfg crates/kinekino-source-host/src/plugin_host/stdio.rs
-r-cfg crates/kinekino-vad-worker/src/infrastructure.rs
 r-cfg xtask/src/demo_engine.rs
 r-cfg xtask/src/install.rs
 r-cfg xtask/src/structure/boundary/tests.rs

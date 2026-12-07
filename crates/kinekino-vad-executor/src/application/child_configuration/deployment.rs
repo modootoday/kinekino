@@ -18,7 +18,7 @@ pub struct ChildNativeDeployment {
     pub modules: Vec<ChildNativeModule>,
     pub notices: Vec<ChildPinnedFile>,
     pub system_module_names: Vec<String>,
-    pub minimum_windows_build: u32,
+    pub minimum_os_build: u32,
 }
 impl ChildNativeDeployment {
     pub(super) fn validate(&self) -> Result<(), ApiError> {
@@ -31,15 +31,15 @@ impl ChildNativeDeployment {
             || self.notices.len() > MAX_RUNTIME_NOTICE_FILES
             || self.system_module_names.is_empty()
             || self.system_module_names.len() > 128
-            || self.minimum_windows_build == 0
+            || self.minimum_os_build == 0
             || self.modules.iter().any(|m| !valid_path(&m.file.path))
             || self.notices.iter().any(|n| !valid_path(&n.path))
             || self.system_module_names.iter().any(|n| {
                 n.is_empty()
                     || n.len() > 128
-                    || !n
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+                    || !n.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+')
+                    })
             })
         {
             return Err(changed("Incomplete or oversized parent native deployment"));
@@ -84,7 +84,8 @@ pub(super) struct Wire {
     modules: Vec<ModuleWire>,
     notices: Vec<FileWire>,
     system_module_names: Vec<String>,
-    minimum_windows_build: u32,
+    #[serde(alias = "minimum_windows_build")]
+    minimum_os_build: u32,
 }
 impl From<&ChildNativeDeployment> for Wire {
     fn from(d: &ChildNativeDeployment) -> Self {
@@ -100,7 +101,7 @@ impl From<&ChildNativeDeployment> for Wire {
                 .collect(),
             notices: d.notices.iter().map(FileWire::from).collect(),
             system_module_names: d.system_module_names.clone(),
-            minimum_windows_build: d.minimum_windows_build,
+            minimum_os_build: d.minimum_os_build,
         }
     }
 }
@@ -124,7 +125,7 @@ impl Wire {
                 .map(FileWire::checked)
                 .collect::<Result<_, _>>()?,
             system_module_names: self.system_module_names,
-            minimum_windows_build: self.minimum_windows_build,
+            minimum_os_build: self.minimum_os_build,
         };
         d.validate()?;
         Ok(d)

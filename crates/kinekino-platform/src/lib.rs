@@ -177,6 +177,9 @@ impl kinekino_core::platform::OsPolicy for CurrentOs {
     fn window(&self) -> &dyn kinekino_core::platform::window::WindowPort {
         &WINDOW
     }
+    fn runtime_modules(&self) -> &dyn kinekino_core::platform::runtime_modules::RuntimeModules {
+        &adapter::process::runtime_modules::RUNTIME_MODULES
+    }
 }
 
 /// Installs [`CurrentOs`] as the process-wide OS policy. Idempotent; call from every entry.
@@ -196,5 +199,69 @@ mod install_tests {
             os.file_identity(&file).unwrap(),
             super::fs::file_identity(&file).unwrap()
         );
+    }
+
+    #[test]
+    fn runtime_modules_snapshot_observes_current_exe_and_system_roots() {
+        super::install();
+        let os = kinekino_core::platform::os();
+        let runtime = os.runtime_modules();
+
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            assert_eq!(
+                runtime.check_os_baseline(1).unwrap_err().kind(),
+                std::io::ErrorKind::Unsupported
+            );
+            assert_eq!(
+                runtime.snapshot_loaded_modules().unwrap_err().kind(),
+                std::io::ErrorKind::Unsupported
+            );
+            return;
+        }
+
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            use std::io::Read;
+            assert!(runtime.check_os_baseline(1).is_ok());
+            assert!(runtime.check_os_baseline(0).is_err());
+
+            let roots = runtime.system_library_roots().unwrap();
+            assert!(!roots.is_empty());
+            assert!(roots.iter().all(|root| root.is_absolute()));
+
+            let snapshot = runtime.snapshot_loaded_modules().unwrap();
+            let mains: Vec<_> = snapshot.modules.iter().filter(|m| m.is_main).collect();
+            assert_eq!(mains.len(), 1);
+            assert_eq!(
+                mains[0].path.canonicalize().unwrap(),
+                std::env::current_exe().unwrap().canonicalize().unwrap()
+            );
+
+            let mut exe = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+            let mut header = vec![0u8; 4096];
+            let n = exe.read(&mut header).unwrap();
+            header.truncate(n);
+            assert!(runtime.validate_native_binary_header(&header).is_ok());
+            assert!(
+                runtime
+                    .validate_native_binary_header(b"not-a-native-binary")
+                    .is_err()
+            );
+
+            if os.host().os_family() == kinekino_core::platform::OsFamily::Windows {
+                let elf = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0\x3e\0";
+                assert!(runtime.validate_native_binary_header(elf).is_err());
+                assert!(runtime.module_names_equal("NTDLL.DLL", "ntdll.dll"));
+            } else {
+                let mut pe = vec![0u8; 128];
+                pe[0..2].copy_from_slice(b"MZ");
+                pe[60..64].copy_from_slice(&64u32.to_le_bytes());
+                pe[64..70].copy_from_slice(b"PE\0\0\x64\x86");
+                assert!(runtime.validate_native_binary_header(&pe).is_err());
+                assert!(!runtime.module_names_equal("libc.so.6", "LIBC.SO.6"));
+                assert!(runtime.module_names_equal("libc.so.6", "libc.so.6"));
+            }
+        }
     }
 }

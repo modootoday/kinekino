@@ -29,6 +29,13 @@ kinekino-vad-worker.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+kinekino-jobs.workspace = true
+kinekino-media-contracts.workspace = true
+kinekino-vad.workspace = true
+kinekino-vad-executor.workspace = true
+sha2.workspace = true
+
 [[bin]]
 name = "player"
 path = "src/bin/player.rs"
