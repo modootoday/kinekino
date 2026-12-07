@@ -22,17 +22,7 @@ pub(super) fn schema(command: &str, request: &Request, available: bool) -> Resul
     for field in ["expected_revision", "idempotency_key", "timeout_ms"] {
         context["properties"][field] = json!({"type":"null","description":"Unavailable for synchronous production.build_assets"});
     }
-    let mut payload = AssetBundleRequest::schema();
-    let outputs = object(
-        json!({
-            "rgba_png": {"type":"boolean"},
-            "mask_png": {"type":"boolean"},
-            "manifest_json": {"type":"boolean"}
-        }),
-        &["rgba_png", "mask_png", "manifest_json"],
-    );
-    payload["properties"]["outputs"] = outputs;
-    payload["properties"]["acknowledge_unreviewed_masks"] = json!({"type":["boolean","null"]});
+    let payload = AssetBundleRequest::schema();
 
     let response_data = json!({
         "type": "object",

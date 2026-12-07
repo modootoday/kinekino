@@ -338,25 +338,48 @@ pub(in crate::watch::studio) fn build_assets_direct(
     })
 }
 
+pub(in crate::watch::studio) fn build_assets_job_parameters(req: &BuildAssetsRequestDto) -> Value {
+    json!({
+        "project": {
+            "document_id": req.document_id,
+            "publication_revision": req.publication_revision.to_string(),
+            "publication_sha256": req.publication_sha256,
+        },
+        "missing_frames": missing_policy_wire(req.missing_frames),
+        "review_artifact_only": req.review_artifact_only,
+        "outputs": {
+            "rgba_png": req.outputs.rgba_png,
+            "mask_png": req.outputs.mask_png,
+            "manifest_json": req.outputs.manifest_json,
+        },
+        "acknowledge_unreviewed_masks": req.acknowledge_unreviewed_masks,
+    })
+}
+
 pub(in crate::watch::studio) fn submit_build_assets_job(
     bridge: &StudioBridge,
     req: &BuildAssetsRequestDto,
 ) -> Result<JobDetail, StudioError> {
+    let key = req
+        .idempotency_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| StudioError {
+            code: "invalid_argument".into(),
+            message: "2D 에셋 빌드 작업 제출에는 비어 있지 않은 idempotency_key가 필요합니다."
+                .into(),
+            remediation: None,
+            retryable: false,
+            details: None,
+        })?;
     let data = bridge.call_job_host(
         "jobs.submit",
         None,
-        req.idempotency_key.clone(),
+        Some(key.to_owned()),
         json!({
             "operation": "production.build_assets",
-            "parameters": {
-                "project": {
-                    "document_id": req.document_id,
-                    "publication_revision": req.publication_revision.to_string(),
-                    "publication_sha256": req.publication_sha256,
-                },
-                "missing_frames": missing_policy_wire(req.missing_frames),
-                "review_artifact_only": req.review_artifact_only,
-            }
+            "parameters": build_assets_job_parameters(req),
         }),
     )?;
     Ok(map_job_detail(&data))

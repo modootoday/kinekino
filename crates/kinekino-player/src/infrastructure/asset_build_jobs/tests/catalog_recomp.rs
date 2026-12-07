@@ -240,6 +240,8 @@ fn asset_bundle_output_and_recomposition_failure_emit_expected_codes() {
         },
         missing_frames: MissingAssetFramePolicy::Reject,
         review_artifact_only: true,
+        outputs: AssetOutputSelection::default(),
+        acknowledge_unreviewed_masks: None,
     };
     let captured = capture(&projects, &req, &Observe).unwrap();
     let mut builder = AssetBundleOutputBuilder::new(&captured);

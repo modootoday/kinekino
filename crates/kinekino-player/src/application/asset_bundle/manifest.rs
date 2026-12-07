@@ -121,35 +121,7 @@ impl AssetOutputSelection {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BuildAssetsRequest {
-    pub project: SavedAssetProjectPin,
-    pub missing_frames: MissingAssetFramePolicy,
-    pub review_artifact_only: bool,
-    #[serde(default)]
-    pub outputs: AssetOutputSelection,
-    #[serde(default)]
-    pub acknowledge_unreviewed_masks: Option<bool>,
-}
-
-impl BuildAssetsRequest {
-    pub fn validate(&self) -> Result<(), ApiError> {
-        self.project.validate()?;
-        self.outputs
-            .validate()
-            .map_err(|message| ApiError::new(ErrorCode::InvalidArgument, message))?;
-        Ok(())
-    }
-
-    pub fn as_bundle_request(&self) -> AssetBundleRequest {
-        AssetBundleRequest {
-            project: self.project.clone(),
-            missing_frames: self.missing_frames,
-            review_artifact_only: self.review_artifact_only,
-        }
-    }
-}
+pub type BuildAssetsRequest = AssetBundleRequest;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -111,6 +111,11 @@ impl StudioBridge {
         cards::export_cards_job_parameters(req)
     }
 
+    /// Serializes `BuildAssetsRequestDto` into `production.build_assets` job `parameters`.
+    pub fn build_assets_job_parameters(req: &BuildAssetsRequestDto) -> Value {
+        production::asset2d::build_assets_job_parameters(req)
+    }
+
     pub(super) fn call(
         &self,
         command: &str,

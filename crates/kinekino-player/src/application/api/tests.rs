@@ -86,6 +86,8 @@ fn unavailable_commands_preserve_malformed_request_validation() {
             | "segments.export_peek"
             | "segments.export_consume"
             | "production.export_snapshot"
+            | "production.render_short"
+            | "production.export_cards"
             | "production.segment_subject"
             | "production.build_assets"
             | "production.package_projection"
@@ -260,4 +262,83 @@ mod export_registration_tests {
                 .contains("unavailable")
         );
     }
+}
+
+#[test]
+fn render_short_and_export_cards_preflight_and_schemas_match_job_contracts() {
+    use crate::{
+        application::{
+            card_bundle::{CardBundleRequest, SavedCardProjectPin},
+            clip_render::{ClipRenderRequest, SavedClipProjectPin},
+        },
+        domain::api_values::DecimalU64,
+    };
+    let sdk = PlayerSdk::default();
+
+    let mut short_schema_req = Request::new("schema");
+    short_schema_req.payload = serde_json::json!({"command":"production.render_short"});
+    let short_schema = sdk.execute(short_schema_req).data.unwrap();
+    assert_eq!(short_schema["status"], "unsupported");
+    assert_eq!(
+        short_schema["request"]["properties"]["payload"],
+        ClipRenderRequest::schema()
+    );
+
+    let mut cards_schema_req = Request::new("schema");
+    cards_schema_req.payload = serde_json::json!({"command":"production.export_cards"});
+    let cards_schema = sdk.execute(cards_schema_req).data.unwrap();
+    assert_eq!(cards_schema["status"], "unsupported");
+    assert_eq!(
+        cards_schema["request"]["properties"]["payload"],
+        CardBundleRequest::schema()
+    );
+
+    let mut bad_short = Request::new("production.render_short");
+    bad_short.payload = serde_json::json!({});
+    assert_eq!(
+        sdk.execute(bad_short).error.unwrap().code,
+        ErrorCode::InvalidArgument
+    );
+
+    let mut bad_cards = Request::new("production.export_cards");
+    bad_cards.payload = serde_json::json!({});
+    assert_eq!(
+        sdk.execute(bad_cards).error.unwrap().code,
+        ErrorCode::InvalidArgument
+    );
+
+    let mut valid_short = Request::new("production.render_short");
+    valid_short.payload = serde_json::to_value(ClipRenderRequest {
+        project: SavedClipProjectPin {
+            document_id: "clip-1".into(),
+            publication_revision: DecimalU64(1),
+            publication_sha256: "a".repeat(64),
+        },
+        review_artifact_only: true,
+    })
+    .unwrap();
+    assert_eq!(
+        sdk.execute(valid_short).error.unwrap().code,
+        ErrorCode::Unsupported
+    );
+
+    let mut valid_cards = Request::new("production.export_cards");
+    valid_cards.payload = serde_json::to_value(CardBundleRequest {
+        project: SavedCardProjectPin {
+            document_id: "cards-1".into(),
+            publication_revision: DecimalU64(1),
+            publication_sha256: "b".repeat(64),
+        },
+        frames: Vec::new(),
+        output_directory: std::env::temp_dir()
+            .join("cards")
+            .to_string_lossy()
+            .into_owned(),
+        review_artifact_only: true,
+    })
+    .unwrap();
+    assert_eq!(
+        sdk.execute(valid_cards).error.unwrap().code,
+        ErrorCode::Unsupported
+    );
 }

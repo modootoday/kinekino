@@ -115,12 +115,14 @@ fn parse(operation: &str, value: Value) -> Result<AssetBundleRequest, ApiError> 
             "Asset request byte budget exceeded",
         ));
     }
-    serde_json::from_value(value).map_err(|_| {
+    let request: AssetBundleRequest = serde_json::from_value(value).map_err(|_| {
         error(
             ErrorCode::InvalidArgument,
             "Strict saved asset bundle request required",
         )
-    })
+    })?;
+    request.validate()?;
+    Ok(request)
 }
 pub(super) fn validate_unit_catalog(
     config: &AssetBuildHostConfig,

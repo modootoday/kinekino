@@ -79,13 +79,12 @@ impl ClipWorkingFileRelease {
             let Phase::Active(owner) = std::mem::replace(&mut self.phase, Phase::Transition) else {
                 unreachable!()
             };
-            let ClipWorkingFile {
+            let WorkingInner {
                 file,
                 path,
                 identity,
                 _guards,
-                ..
-            } = owner;
+            } = owner.into_parts();
             // This valid original File was identity-checked; the port closes exactly it once.
             let closed = crate::infrastructure::os_policy::close_original(file);
             let witness = DeletionWitness {
@@ -95,7 +94,10 @@ impl ClipWorkingFileRelease {
                 released: false,
             };
             match closed {
-                Ok(()) => self.phase = Phase::Observing(witness),
+                Ok(()) => {
+                    cleanup_posix_path(&witness.path, &witness.identity);
+                    self.phase = Phase::Observing(witness);
+                }
                 Err(failure) => {
                     let code = failure.code;
                     self.phase = Phase::Uncertain {
