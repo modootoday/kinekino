@@ -1,12 +1,13 @@
 //! Inference registry and the `settings.inference.mode` → registry policy mapping.
 //! Adapter crates register their factories; the composition root only consumes this.
 use crate::mock::MockBackend;
-use crate::port::{InferenceBackend, InferenceCaps, InferenceKind};
+use crate::port::local::LocalPackBackend;
+use crate::port::{InferenceBackend, InferenceCaps, InferenceError, InferenceKind};
 use crate::settings::{InferenceMode, InferenceSettings};
-use kinekino_core::port::OsId;
 use kinekino_core::port::registry::{
     Availability, PlatformRule, Policy, Registration, Registry, Role,
 };
+use kinekino_core::port::{OsId, ToPortError};
 
 pub type DynInference = dyn InferenceBackend;
 pub type InferenceRegistry =
@@ -32,6 +33,27 @@ pub fn register_mock(reg: &mut InferenceRegistry) {
         everywhere(Role::Explicit),
         || Availability::Available,
         |_cfg: &InferenceSettings| Ok(Box::new(MockBackend::default()) as Box<DynInference>),
+    ));
+}
+
+/// Composite local-pack registration (`LocalPackBackend`) covering multiple tasks under `LocalPack`.
+pub fn register_local_pack(
+    reg: &mut InferenceRegistry,
+    caps: InferenceCaps,
+    role: Role,
+    probe: impl Fn() -> Availability + 'static,
+    factory: impl Fn(&InferenceSettings) -> Result<LocalPackBackend, InferenceError> + 'static,
+) {
+    reg.register(Registration::new(
+        InferenceKind::LocalPack,
+        caps,
+        everywhere(role),
+        probe,
+        move |cfg: &InferenceSettings| {
+            factory(cfg)
+                .map(|b| Box::new(b) as Box<DynInference>)
+                .map_err(|e| e.to_port_error())
+        },
     ));
 }
 

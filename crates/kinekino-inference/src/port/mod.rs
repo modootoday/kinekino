@@ -2,6 +2,7 @@
 //! adapters differ only in `provenance`.
 mod caps;
 mod error;
+pub mod local;
 #[cfg(test)]
 mod tests;
 

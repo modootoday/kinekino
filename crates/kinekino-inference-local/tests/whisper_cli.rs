@@ -204,6 +204,37 @@ fn timeout_and_cancel_kill_the_child() {
         .unwrap_err();
     assert_eq!(err, InferenceError::Cancelled);
     assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(std::fs::read_dir(pack.dir.join("work")).unwrap().count(), 0);
+    // Recovery: subsequent valid call in same work_dir succeeds.
+    assert!(pack.backend("ok").run(&request(), &|| false).is_ok());
+    assert_eq!(std::fs::read_dir(pack.dir.join("work")).unwrap().count(), 0);
+}
+
+fn rejects_missing_model_and_corrupt_riff_without_spawning() {
+    let pack = Pack::new("preflight");
+    let mut missing_model = pack.config();
+    missing_model.model = pack.dir.join("missing-model.bin");
+    // Even with a valid binary, missing model must fail before spawning.
+    let err = WhisperCliBackend::new(missing_model)
+        .run(&request(), &|| false)
+        .unwrap_err();
+    assert!(matches!(err, InferenceError::Unavailable(_)), "{err:?}");
+    assert!(!pack.dir.join("missing-model.bin").exists());
+
+    // Corrupt RIFF header without WAVE/fmt must fail with InvalidInput before spawning.
+    let mut bad_riff = vec![0u8; 64];
+    bad_riff[..4].copy_from_slice(b"RIFF");
+    let mut b = pack.backend("fail");
+    let err = b
+        .run(
+            &InferenceRequest::Transcribe {
+                model: "m".into(),
+                audio: bad_riff,
+            },
+            &|| false,
+        )
+        .unwrap_err();
+    assert!(matches!(err, InferenceError::InvalidInput(_)), "{err:?}");
 }
 
 fn registry_probe_and_local_only_policy() {
@@ -268,7 +299,7 @@ fn main() {
     if std::env::var_os("KK_FAKE_WHISPER").is_some() && std::env::args().any(|a| a == "-oj") {
         return fake_main();
     }
-    let tests: [(&str, fn()); 7] = [
+    let tests: [(&str, fn()); 8] = [
         ("parses_whisper_json", parses_whisper_json),
         ("identity_and_unsupported", identity_and_unsupported),
         (
@@ -287,6 +318,10 @@ fn main() {
         (
             "executor_end_to_end_without_consent",
             executor_end_to_end_without_consent,
+        ),
+        (
+            "rejects_missing_model_and_corrupt_riff_without_spawning",
+            rejects_missing_model_and_corrupt_riff_without_spawning,
         ),
     ];
     let filter: Vec<String> = std::env::args()
