@@ -336,3 +336,72 @@ fn scaled_2x_checkerboard_succeeds_in_direct_asset_builder_and_sdk() {
         assert!(sdk_receipt.manifest.recomposition[0].passed);
     }
 }
+
+#[test]
+fn direct_asset_builder_cleans_up_partial_staging_on_cancellation_and_allows_retry() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct CountCheckpoints(AtomicUsize);
+    impl MutationControl for CountCheckpoints {
+        fn checkpoint(&self) -> Result<(), ApiError> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+    }
+    struct CancelAt {
+        target: usize,
+        count: AtomicUsize,
+    }
+    impl MutationControl for CancelAt {
+        fn checkpoint(&self) -> Result<(), ApiError> {
+            if self.count.fetch_add(1, Ordering::Relaxed) >= self.target {
+                Err(ApiError::new(
+                    ErrorCode::Cancelled,
+                    "Cancelled mid-emit during direct build",
+                ))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    kinekino_platform::install();
+    let count_fixture = Fixture::new("cancel-count", &std::env::current_exe().unwrap());
+    let count_host =
+        OpenedAssetBuildHost::open(&count_fixture.config_path, &count_fixture.config_sha256)
+            .unwrap();
+    let counter = CountCheckpoints(AtomicUsize::new(0));
+    DirectAssetBuilder::from_host(&count_host)
+        .build(&count_fixture.request_dto(), &counter)
+        .unwrap();
+    let total_checkpoints = counter.0.load(Ordering::Relaxed);
+    assert!(total_checkpoints > 3);
+
+    // Cancel during the final file emission loop (after earlier files have already been emitted).
+    let fixture = Fixture::new("cancel-retry", &std::env::current_exe().unwrap());
+    let host = OpenedAssetBuildHost::open(&fixture.config_path, &fixture.config_sha256).unwrap();
+    let direct = DirectAssetBuilder::from_host(&host);
+    let cancel = CancelAt {
+        target: total_checkpoints - 2,
+        count: AtomicUsize::new(0),
+    };
+    let err = direct.build(&fixture.request_dto(), &cancel).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Cancelled);
+
+    let artifact_root = fixture.root.join("artifacts");
+    let entries: Vec<_> = fs::read_dir(&artifact_root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        entries.is_empty(),
+        "partial direct staging or output leaked on cancel: {entries:?}"
+    );
+
+    let ok = CountCheckpoints(AtomicUsize::new(0));
+    let receipt = direct.build(&fixture.request_dto(), &ok).unwrap();
+    assert!(
+        PathBuf::from(&receipt.output_dir)
+            .join("manifest.json")
+            .is_file()
+    );
+}

@@ -199,6 +199,8 @@ fn configured_asset_cli_and_typed_sdk_share_original_jobs_and_preserve_pins()
                 },
                 missing_frames: MissingAssetFramePolicy::Reject,
                 review_artifact_only: true,
+                outputs: Default::default(),
+                acknowledge_unreviewed_masks: None,
             };
             document.revision.0 = 2;
             document.layers[0].transform.pivot.x = 0;

@@ -154,6 +154,43 @@ fn card_export_fixture(request: &mut Request) {
     .unwrap();
 }
 
+fn production_job_fixture(request: &mut Request) {
+    use kinekino_player::{
+        application::{
+            card_bundle::{CardBundleRequest, SavedCardProjectPin},
+            clip_render::{ClipRenderRequest, SavedClipProjectPin},
+        },
+        domain::api_values::DecimalU64,
+    };
+    request.payload = match request.command.as_str() {
+        "production.render_short" => serde_json::to_value(ClipRenderRequest {
+            project: SavedClipProjectPin {
+                document_id: "parity-clip".into(),
+                publication_revision: DecimalU64(1),
+                publication_sha256: "a".repeat(64),
+            },
+            review_artifact_only: true,
+        })
+        .unwrap(),
+        "production.export_cards" => serde_json::to_value(CardBundleRequest {
+            project: SavedCardProjectPin {
+                document_id: "parity-cards".into(),
+                publication_revision: DecimalU64(1),
+                publication_sha256: "b".repeat(64),
+            },
+            frames: Vec::new(),
+            output_directory: if cfg!(windows) {
+                "D:/parity-cards".into()
+            } else {
+                "/kinekino-test/parity-cards".into()
+            },
+            review_artifact_only: true,
+        })
+        .unwrap(),
+        _ => panic!("Fixture requires render_short or export_cards"),
+    };
+}
+
 fn export_fixture(request: &mut Request) {
     use kinekino_player::{
         application::{
@@ -286,6 +323,21 @@ fn actual_cli_capabilities_schemas_and_unsupported_dispatch_match_injected_clien
                 command == kinekino_player::application::proposals::subtitle_export::COMMAND;
             let card_export =
                 command == kinekino_player::application::proposals::card_export::COMMAND;
+            let production_job = matches!(
+                command.as_str(),
+                "production.render_short" | "production.export_cards"
+            );
+            if command == "production.render_short" {
+                assert_eq!(
+                    cli_schema["data"]["request"]["properties"]["payload"],
+                    kinekino_player::application::clip_render::ClipRenderRequest::schema()
+                );
+            } else if command == "production.export_cards" {
+                assert_eq!(
+                    cli_schema["data"]["request"]["properties"]["payload"],
+                    kinekino_player::application::card_bundle::CardBundleRequest::schema()
+                );
+            }
             // Strict-shape-first commands (unsupported only where the host lacks their backend, e.g. Linux).
             let shape_first = matches!(
                 command.as_str(),
@@ -310,6 +362,7 @@ fn actual_cli_capabilities_schemas_and_unsupported_dispatch_match_injected_clien
             if export
                 || subtitle_export
                 || card_export
+                || production_job
                 || shape_first
                 || matches!(
                     command.as_str(),
@@ -339,6 +392,8 @@ fn actual_cli_capabilities_schemas_and_unsupported_dispatch_match_injected_clien
                     subtitle_export_fixture(&mut request);
                 } else if card_export {
                     card_export_fixture(&mut request);
+                } else if production_job {
+                    production_job_fixture(&mut request);
                 } else if !shape_first {
                     output_review_fixture(&mut request);
                 }

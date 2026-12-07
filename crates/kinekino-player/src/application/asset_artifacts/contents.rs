@@ -40,6 +40,8 @@ impl AssetArtifactPublication {
             project: manifest.plan.project.clone(),
             missing_frames: manifest.plan.missing_frame_policy,
             review_artifact_only: true,
+            outputs: AssetOutputSelection::default(),
+            acknowledge_unreviewed_masks: None,
         };
         let expected = plan_publication(&project, &request, control)?;
         let expected_sequence = build_sequence_manifest(&expected);

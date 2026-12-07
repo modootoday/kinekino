@@ -1,7 +1,7 @@
-//! Newly created ephemeral bytes only. Original-handle deletion; no pathname removal API.
+//! Newly created ephemeral bytes only. Original-handle deletion; identity-verified POSIX unlink.
 mod release;
 use crate::infrastructure::os_policy::{
-    OpenFlags, ShareMode, apply_open_flags, apply_share_mode, is_reparse_point,
+    self, OpenFlags, ShareMode, apply_open_flags, apply_share_mode, is_reparse_point,
 };
 use crate::{
     application::{
@@ -31,19 +31,57 @@ pub(crate) struct WorkingFileFacts {
     pub bytes: u64,
     pub delete_on_close_armed: bool,
 }
+pub(super) struct WorkingInner {
+    pub(super) file: File,
+    pub(super) path: PathBuf,
+    pub(super) identity: StorageDirectoryIdentity,
+    pub(super) _guards: Vec<File>,
+}
 /// Not serializable/reconstructible; owns CREATE_NEW and the original DELETE access.
 pub(crate) struct ClipWorkingFile {
-    file: File,
-    path: PathBuf,
-    identity: StorageDirectoryIdentity,
+    inner: Option<WorkingInner>,
     maximum: usize,
     sealed: bool,
     attempted: bool,
-    _guards: Vec<File>,
+}
+pub(super) fn cleanup_posix_path(path: &Path, expected_identity: &StorageDirectoryIdentity) {
+    if os_policy::has_mandatory_share_modes() {
+        return;
+    }
+    if let Ok(file) = os_policy::open_reserved_read(path)
+        && StorageDirectoryIdentity::observe(&file)
+            .as_ref()
+            .is_ok_and(|id| id == expected_identity)
+    {
+        let _ = std::fs::remove_file(path);
+    }
+}
+impl Drop for ClipWorkingFile {
+    fn drop(&mut self) {
+        if let Some(inner) = self.inner.take() {
+            drop(inner.file);
+            cleanup_posix_path(&inner.path, &inner.identity);
+        }
+    }
 }
 impl ClipWorkingFile {
     pub(crate) fn into_release(self) -> ClipWorkingFileRelease {
         ClipWorkingFileRelease::new(self)
+    }
+    pub(super) fn into_parts(mut self) -> WorkingInner {
+        self.inner
+            .take()
+            .expect("ClipWorkingFile ownership already transferred")
+    }
+    fn inner(&self) -> &WorkingInner {
+        self.inner
+            .as_ref()
+            .expect("ClipWorkingFile ownership already transferred")
+    }
+    fn inner_mut(&mut self) -> &mut WorkingInner {
+        self.inner
+            .as_mut()
+            .expect("ClipWorkingFile ownership already transferred")
     }
     pub(crate) fn create(
         root: &Path,
@@ -100,13 +138,15 @@ impl ClipWorkingFile {
         }
         let identity = StorageDirectoryIdentity::observe(&file)?;
         Ok(Self {
-            file,
-            path,
-            identity,
+            inner: Some(WorkingInner {
+                file,
+                path,
+                identity,
+                _guards: guards,
+            }),
             maximum,
             sealed: false,
             attempted: false,
-            _guards: guards,
         })
     }
     pub(crate) fn seal(
@@ -130,18 +170,22 @@ impl ClipWorkingFile {
         self.attempted = true;
         for chunk in bytes.chunks(65536) {
             control.checkpoint()?;
-            self.file
+            self.inner_mut()
+                .file
                 .write_all(chunk)
                 .map_err(kinekino_core::file_publication::io_error)?;
         }
-        self.file
+        self.inner_mut()
+            .file
             .sync_all()
             .map_err(kinekino_core::file_publication::io_error)?;
-        self.file
+        self.inner_mut()
+            .file
             .seek(SeekFrom::Start(0))
             .map_err(kinekino_core::file_publication::io_error)?;
+        let maximum = self.maximum as u64;
         let (length, sha256) =
-            content_digest::sha256_with_checkpoint(&mut self.file, self.maximum as u64, || {
+            content_digest::sha256_with_checkpoint(&mut self.inner_mut().file, maximum, || {
                 control.checkpoint()
             })
             .map_err(|e| e.into_api_error())?;
@@ -149,14 +193,15 @@ impl ClipWorkingFile {
         self.sealed = true;
         Ok(WorkingFileFacts {
             schema_version: "clip-working-file/1".into(),
-            identity: StorageDirectoryIdentity::observe(&self.file)?,
+            identity: StorageDirectoryIdentity::observe(&self.inner().file)?,
             sha256,
             bytes: length,
             delete_on_close_armed: true,
         })
     }
     fn check(&self) -> Result<(), ApiError> {
-        if StorageDirectoryIdentity::observe(&self.file)? != self.identity {
+        let inner = self.inner();
+        if StorageDirectoryIdentity::observe(&inner.file)? != inner.identity {
             return Err(ApiError::new(
                 ErrorCode::SourceExpired,
                 "Original clip working file identity changed",
@@ -165,7 +210,7 @@ impl ClipWorkingFile {
         Ok(())
     }
     pub(crate) fn path(&self) -> &Path {
-        &self.path
+        &self.inner().path
     }
     /// Parent retains this owner while the existing family supervisor consumes a read-only
     /// independent cursor. Original read/write/delete handle is never inherited or exposed.
@@ -180,6 +225,7 @@ impl ClipWorkingFile {
             ));
         }
         self.check()?;
+        let inner = self.inner();
         let mut options = OpenOptions::new();
         options.read(true);
         apply_share_mode(&mut options, ShareMode::All);
@@ -191,9 +237,9 @@ impl ClipWorkingFile {
             },
         );
         let file = options
-            .open(&self.path)
+            .open(&inner.path)
             .map_err(kinekino_core::file_publication::io_error)?;
-        if StorageDirectoryIdentity::observe(&file)? != self.identity {
+        if StorageDirectoryIdentity::observe(&file)? != inner.identity {
             return Err(ApiError::new(
                 ErrorCode::SourceExpired,
                 "Working input reader differs from original owner",

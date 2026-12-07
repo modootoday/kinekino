@@ -46,6 +46,20 @@ fn error(code: ErrorCode, message: &str) -> ApiError {
 fn io(error: std::io::Error) -> ApiError {
     kinekino_core::file_publication::io_error(error)
 }
+struct EarlyStageGuard(Option<PathBuf>);
+impl EarlyStageGuard {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+impl Drop for EarlyStageGuard {
+    fn drop(&mut self) {
+        if let Some(stage) = self.0.take() {
+            let _ = fs::remove_dir(&stage);
+        }
+    }
+}
+
 impl CardBundlePublication for NativeBundlePublication {
     fn begin(&self, output: &str) -> Result<Box<dyn CardBundleStaging>, ApiError> {
         CardBundleFiles.verify_new_output_directory(output)?;
@@ -76,6 +90,7 @@ impl CardBundlePublication for NativeBundlePublication {
             id.data4[7]
         ));
         fs::create_dir(&stage).map_err(io)?;
+        let mut early_guard = EarlyStageGuard(Some(stage.clone()));
         // GENERIC_READ | DELETE. Original handle denies competing rename/delete.
         let directory = OpenOptions::new()
             .access_mode(0x80010000)
@@ -92,6 +107,7 @@ impl CardBundlePublication for NativeBundlePublication {
             ));
         }
         let identity = StorageDirectoryIdentity::observe(&directory)?;
+        early_guard.disarm();
         Ok(Box::new(Staging {
             stage,
             target,

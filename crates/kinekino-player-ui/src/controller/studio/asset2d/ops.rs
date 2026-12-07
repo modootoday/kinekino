@@ -125,7 +125,12 @@ pub(super) fn build_assets<E: Engine>(ctl: &mut Controller<E>, as_job: bool) {
         review_artifact_only: true,
         outputs: a.outputs,
         acknowledge_unreviewed_masks: Some(true),
-        idempotency_key: None,
+        idempotency_key: as_job.then(|| {
+            format!(
+                "build-assets-{}-{}",
+                proj.document_id, proj.publication_revision
+            )
+        }),
     };
     let Some(worker) = ctl.studio.worker.as_mut() else {
         return;

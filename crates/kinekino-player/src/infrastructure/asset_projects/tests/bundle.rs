@@ -22,6 +22,8 @@ fn request(saved: &asset_projects::StoredAssetProject) -> AssetBundleRequest {
         },
         missing_frames: MissingAssetFramePolicy::Reject,
         review_artifact_only: true,
+        outputs: AssetOutputSelection::default(),
+        acknowledge_unreviewed_masks: None,
     }
 }
 #[test]

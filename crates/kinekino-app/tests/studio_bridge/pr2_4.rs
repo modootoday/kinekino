@@ -493,3 +493,39 @@ fn configured_bridge_runs_subject_refine_asset2d_cas_build_and_projection_packag
     assert!(Path::new(&pkg.projection_json_path).is_file());
     assert!(Path::new(&pkg.hole_mask_path).is_file());
 }
+
+#[test]
+fn submit_build_assets_job_validates_idempotency_key_and_preserves_outputs_and_ack() {
+    let bridge = StudioBridge::new(StudioRoots::default());
+    let req = BuildAssetsRequestDto {
+        document_id: "bridge-asset-1".into(),
+        publication_revision: 1,
+        publication_sha256: "a".repeat(64),
+        missing_frames: AssetMissingFramePolicyDto::SkipWithManifest,
+        review_artifact_only: true,
+        outputs: AssetOutputSelectionDto {
+            rgba_png: true,
+            mask_png: false,
+            manifest_json: true,
+        },
+        acknowledge_unreviewed_masks: Some(false),
+        idempotency_key: None,
+    };
+    assert_eq!(
+        bridge.submit_build_assets_job(&req).unwrap_err().code,
+        "invalid_argument"
+    );
+    let blank_req = BuildAssetsRequestDto {
+        idempotency_key: Some("   ".into()),
+        ..req.clone()
+    };
+    assert_eq!(
+        bridge.submit_build_assets_job(&blank_req).unwrap_err().code,
+        "invalid_argument"
+    );
+    let params = StudioBridge::build_assets_job_parameters(&req);
+    assert_eq!(params["outputs"]["rgba_png"], true);
+    assert_eq!(params["outputs"]["mask_png"], false);
+    assert_eq!(params["outputs"]["manifest_json"], true);
+    assert_eq!(params["acknowledge_unreviewed_masks"], false);
+}

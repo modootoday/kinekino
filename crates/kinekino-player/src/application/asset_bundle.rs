@@ -70,10 +70,51 @@ pub struct AssetBundleRequest {
     pub project: SavedAssetProjectPin,
     pub missing_frames: MissingAssetFramePolicy,
     pub review_artifact_only: bool,
+    #[serde(default)]
+    pub outputs: AssetOutputSelection,
+    #[serde(default)]
+    pub acknowledge_unreviewed_masks: Option<bool>,
 }
 impl AssetBundleRequest {
+    pub fn validate(&self) -> Result<(), ApiError> {
+        self.project.validate()?;
+        self.outputs
+            .validate()
+            .map_err(|message| ApiError::new(ErrorCode::InvalidArgument, message))?;
+        Ok(())
+    }
+
     pub fn schema() -> serde_json::Value {
-        serde_json::json!({"type":"object","additionalProperties":false,"required":["project","missing_frames","review_artifact_only"],"properties":{"project":{"type":"object","additionalProperties":false,"required":["document_id","publication_revision","publication_sha256"],"properties":{"document_id":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,80}$"},"publication_revision":{"type":"string","pattern":"^[1-9][0-9]*$"},"publication_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},"missing_frames":{"enum":["reject","preserve_gap"]},"review_artifact_only":{"const":true}}})
+        serde_json::json!({
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["project", "missing_frames", "review_artifact_only"],
+            "properties": {
+                "project": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["document_id", "publication_revision", "publication_sha256"],
+                    "properties": {
+                        "document_id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,80}$"},
+                        "publication_revision": {"type": "string", "pattern": "^[1-9][0-9]*$"},
+                        "publication_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+                    }
+                },
+                "missing_frames": {"enum": ["reject", "preserve_gap"]},
+                "review_artifact_only": {"const": true},
+                "outputs": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["rgba_png", "mask_png", "manifest_json"],
+                    "properties": {
+                        "rgba_png": {"type": "boolean"},
+                        "mask_png": {"type": "boolean"},
+                        "manifest_json": {"type": "boolean"}
+                    }
+                },
+                "acknowledge_unreviewed_masks": {"type": ["boolean", "null"]}
+            }
+        })
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,7 +162,7 @@ pub fn capture<P: AssetProjectAdmission>(
     request: &AssetBundleRequest,
     control: &dyn MutationControl,
 ) -> Result<CapturedAssetProject<P::Project>, ApiError> {
-    request.project.validate()?;
+    request.validate()?;
     if !request.review_artifact_only {
         return Err(ApiError::new(
             ErrorCode::NeedsInput,
@@ -144,6 +185,25 @@ pub fn capture<P: AssetProjectAdmission>(
         ));
     }
     let plan = plan_publication(publication, request, control)?;
+    for unit in &plan.units {
+        control.checkpoint()?;
+        let selected = publication
+            .document
+            .frame_request(&unit.frame_id, &unit.layer_id)
+            .map_err(|_| {
+                ApiError::new(ErrorCode::SourceExpired, "Captured asset selection changed")
+            })?;
+        if matches!(
+            selected.review,
+            AssetMaskReview::UnreviewedAcknowledged { .. }
+        ) && request.acknowledge_unreviewed_masks == Some(false)
+        {
+            return Err(ApiError::new(
+                ErrorCode::NeedsInput,
+                "Explicit unreviewed mask acknowledgement is required",
+            ));
+        }
+    }
     Ok(CapturedAssetProject {
         inner: std::sync::Arc::new(CapturedAssetProjectInner {
             lease: std::sync::Arc::new(lease),

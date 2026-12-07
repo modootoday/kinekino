@@ -18,6 +18,7 @@ mod episode_transition;
 mod episode_transition_schema;
 pub mod errors;
 pub mod events;
+mod export_cards;
 mod job_batches;
 mod job_schema;
 mod jobs;
@@ -27,6 +28,7 @@ mod package_projection;
 mod project_schema;
 mod projects;
 pub mod queries;
+mod render_short;
 pub(crate) mod schema;
 mod segment_subject;
 mod snapshot_export;
@@ -633,6 +635,18 @@ impl<
             }
             if request.command == "schema" && request.payload["command"] == package_projection::COMMAND {
                 return package_projection::schema(&request, self.projection_packaging.is_some());
+            }
+            if request.command == render_short::COMMAND {
+                return render_short::execute(&request);
+            }
+            if request.command == "schema" && request.payload["command"] == render_short::COMMAND {
+                return render_short::schema(&request);
+            }
+            if request.command == export_cards::COMMAND {
+                return export_cards::execute(&request);
+            }
+            if request.command == "schema" && request.payload["command"] == export_cards::COMMAND {
+                return export_cards::schema(&request);
             }
             if episode_transition::is_command(&request.command) {
                 let transitions = self.episode_transitions.as_ref().ok_or_else(|| {
