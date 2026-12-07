@@ -3010,15 +3010,20 @@ dependencies = [
  "kinekino-core",
  "kinekino-host",
  "kinekino-inference",
+ "kinekino-jobs",
  "kinekino-libmpv",
+ "kinekino-media-contracts",
  "kinekino-platform",
  "kinekino-player-ui",
  "kinekino-plugin-sdk",
  "kinekino-settings-ui",
  "kinekino-source-host",
+ "kinekino-vad",
+ "kinekino-vad-executor",
  "kinekino-vad-worker",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
 ]
 
 [[package]]
