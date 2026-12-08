@@ -15,7 +15,7 @@ use kinekino_player::{
 };
 use std::{io::Write, path::PathBuf};
 #[cfg(feature = "validation-export-delivery-loss")]
-#[path = "native_host/validation.rs"]
+#[path = "validation.rs"]
 mod validation;
 pub(crate) type Dependencies = (
     NativePlaybackHost,

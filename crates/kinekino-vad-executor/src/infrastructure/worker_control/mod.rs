@@ -1,7 +1,7 @@
 //! Parent writes a separate immutable control sidecar under its original root.
-#[path = "worker_control/clock.rs"]
+#[path = "clock.rs"]
 mod clock;
-#[path = "worker_control/signal.rs"]
+#[path = "signal.rs"]
 mod signal;
 use crate::application::{MAX_WORKER_CONTROL_BYTES, RunControl, prepare_worker_cutoff};
 use kinekino_core::platform::{OpenFlags, ShareMode};
@@ -112,5 +112,5 @@ pub(super) fn prepare(
 }
 
 #[cfg(test)]
-#[path = "worker_control/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

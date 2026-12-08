@@ -187,7 +187,7 @@ impl FrameCapturePort for FfmpegFrameCapture {
         self.capture_inner(request, timeout_ms, None, None)
     }
     fn cooperative_cancel_supported(&self) -> bool {
-        cfg!(windows)
+        crate::infrastructure::os_policy::host().has_cooperative_process_cancel()
     }
     fn capture_controlled(
         &self,
@@ -393,21 +393,17 @@ fn open_source(path: &str) -> Result<(File, &'static str), ApiError> {
 }
 
 fn find_tool(name: &str) -> Option<PathBuf> {
-    let executable = if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.into()
-    };
+    let host = crate::infrastructure::os_policy::host();
+    let executable = format!("{name}{}", host.executable_suffix());
     let mut candidates = Vec::new();
     if let Ok(current) = std::env::current_exe()
         && let Some(parent) = current.parent()
     {
         candidates.push(parent.join(&executable));
     }
-    #[cfg(windows)]
-    candidates.push(
-        PathBuf::from(r"C:\ProgramData\chocolatey\lib\ffmpeg\tools\ffmpeg\bin").join(&executable),
-    );
+    for dir in host.extra_ffmpeg_search_dirs() {
+        candidates.push(PathBuf::from(dir).join(&executable));
+    }
     if let Some(path) = std::env::var_os("PATH") {
         candidates.extend(std::env::split_paths(&path).map(|p| p.join(&executable)));
     }

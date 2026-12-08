@@ -36,4 +36,13 @@ impl PlatformHost for WindowsHost {
     fn has_handle_execution(&self) -> bool {
         false
     }
+    fn has_cooperative_process_cancel(&self) -> bool {
+        true
+    }
+    fn executable_suffix(&self) -> &'static str {
+        ".exe"
+    }
+    fn extra_ffmpeg_search_dirs(&self) -> &'static [&'static str] {
+        &[r"C:\ProgramData\chocolatey\lib\ffmpeg\tools\ffmpeg\bin"]
+    }
 }

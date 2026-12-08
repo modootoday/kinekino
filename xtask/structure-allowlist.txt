@@ -1,15 +1,3 @@
-file-and-dir crates/kinekino-card-render/src/tests.rs
-file-and-dir crates/kinekino-card-render/src/tests/native_png.rs
-file-and-dir crates/kinekino-host/src/host_shutdown/dependency.rs
-file-and-dir crates/kinekino-host/src/host_shutdown/dependency/native.rs
-file-and-dir crates/kinekino-host/src/native_host.rs
-file-and-dir crates/kinekino-host/src/review_host.rs
-file-and-dir crates/kinekino-host/src/runner.rs
-file-and-dir crates/kinekino-jobs/src/application/worker.rs
-file-and-dir crates/kinekino-jobs/src/application/worker/owned.rs
-file-and-dir crates/kinekino-jobs/src/infrastructure/subtitle_executor.rs
-file-and-dir crates/kinekino-jobs/src/infrastructure/worker_host.rs
-file-and-dir crates/kinekino-jobs/src/infrastructure/worker_host/shutdown.rs
 file-and-dir crates/kinekino-player/src/application/api/asset_artifacts.rs
 file-and-dir crates/kinekino-player/src/application/api/asset_projects.rs
 file-and-dir crates/kinekino-player/src/application/api/asset_sources.rs
@@ -43,7 +31,6 @@ file-and-dir crates/kinekino-player/src/application/launch/native_proposal.rs
 file-and-dir crates/kinekino-player/src/application/launch/native_proposal/options.rs
 file-and-dir crates/kinekino-player/src/application/launch/native_viewer.rs
 file-and-dir crates/kinekino-player/src/application/model_catalog.rs
-file-and-dir crates/kinekino-player/src/application/playback_session/native_result_export.rs
 file-and-dir crates/kinekino-player/src/application/playback_session/transition/resolve_job.rs
 file-and-dir crates/kinekino-player/src/application/proposals/guarded.rs
 file-and-dir crates/kinekino-player/src/application/proposals/output_review/tests.rs
@@ -104,7 +91,6 @@ file-and-dir crates/kinekino-player/src/infrastructure/mpv/parent_surface/win32/
 file-and-dir crates/kinekino-player/src/infrastructure/mpv/parent_surface/win32/visible_render_only/routed_media.rs
 file-and-dir crates/kinekino-player/src/infrastructure/mpv/review_worker.rs
 file-and-dir crates/kinekino-player/src/infrastructure/mpv/review_worker/commands.rs
-file-and-dir crates/kinekino-player/src/infrastructure/mpv/session_engine.rs
 file-and-dir crates/kinekino-player/src/infrastructure/mpv/session_engine/replacement.rs
 file-and-dir crates/kinekino-player/src/infrastructure/native_proposal_request.rs
 file-and-dir crates/kinekino-player/src/infrastructure/proposals/guarded.rs
@@ -181,48 +167,17 @@ file-and-dir crates/kinekino-player/tests/timeline_video_production_actual.rs
 file-and-dir crates/kinekino-player/tests/vad_jobs.rs
 file-and-dir crates/kinekino-player/tests/vad_parent_worker.rs
 file-and-dir crates/kinekino-player/tests/vad_worker_control_process.rs
-file-and-dir crates/kinekino-process/src/application/supervisor.rs
-file-and-dir crates/kinekino-source-host/src/domain.rs
-file-and-dir crates/kinekino-source-host/src/http_metadata.rs
-file-and-dir crates/kinekino-source-host/src/http_send.rs
-file-and-dir crates/kinekino-source-host/src/parent_host.rs
-file-and-dir crates/kinekino-source-host/src/parent_launch.rs
-file-and-dir crates/kinekino-source-host/src/parent_stream.rs
-file-and-dir crates/kinekino-source-host/src/parent_transfer.rs
-file-and-dir crates/kinekino-source-host/src/request.rs
-file-and-dir crates/kinekino-source-host/src/transport.rs
-file-and-dir crates/kinekino-source-host/src/worker_loop.rs
-file-and-dir crates/kinekino-source-host/src/worker_session.rs
-file-and-dir crates/kinekino-vad-executor/src/application/child_configuration.rs
-file-and-dir crates/kinekino-vad-executor/src/application/release_manifest.rs
-file-and-dir crates/kinekino-vad-executor/src/infrastructure/native.rs
-file-and-dir crates/kinekino-vad-executor/src/infrastructure/worker_control.rs
-file-and-dir crates/kinekino-vad-worker/src/control.rs
-file-and-dir crates/kinekino-vad-worker/src/entry.rs
-file-and-dir crates/kinekino-vad-worker/src/infrastructure.rs
-file-and-dir crates/kinekino-vad-worker/src/parent_configuration.rs
-file-and-dir crates/kinekino-vad-worker/src/payload_tests.rs
-file-and-dir crates/kinekino-vad-worker/src/production.rs
-file-lines crates/kinekino-host/src/runner.rs (>1000)
-file-lines crates/kinekino-jobs/src/application/owned_attempt/tests.rs (>600)
-file-lines crates/kinekino-jobs/src/application/worker/owned/tests.rs (>600)
-file-lines crates/kinekino-jobs/src/infrastructure/subtitle_executor/tests.rs (>700)
 file-lines crates/kinekino-player/src/application/api/mod.rs (>900)
 file-lines crates/kinekino-player/src/application/browser_network/request_ledger.rs (>800)
 file-lines crates/kinekino-player/src/application/browser_provider/state.rs (>700)
-file-lines crates/kinekino-player/src/application/download/transfer.rs (>600)
-file-lines crates/kinekino-player/src/application/playback_session/native_result_export.rs (>600)
 file-lines crates/kinekino-player/src/application/review_source/tests.rs (>700)
 file-lines crates/kinekino-player/src/application/skip_segments/host/registry.rs (>1000)
-file-lines crates/kinekino-player/src/infrastructure/download/staged_output.rs (>600)
 file-lines crates/kinekino-player/src/infrastructure/mpv/guarded_command/lifecycle_tests.rs (>600)
 file-lines crates/kinekino-player/src/infrastructure/mpv/guarded_command/mod.rs (>600)
-file-lines crates/kinekino-player/src/infrastructure/mpv/guarded_command/results.rs (>1400)
 file-lines crates/kinekino-player/src/infrastructure/mpv/guarded_command/tests.rs (>1100)
 file-lines crates/kinekino-player/src/infrastructure/mpv/parent_binding.rs (>700)
 file-lines crates/kinekino-player/src/infrastructure/mpv/parent_binding/tests.rs (>600)
 file-lines crates/kinekino-player/src/infrastructure/mpv/parent_router/tests.rs (>1900)
-file-lines crates/kinekino-player/src/infrastructure/mpv/session_engine.rs (>800)
 file-lines crates/kinekino-player/src/infrastructure/vad_fixed_inputs.rs (>600)
 file-lines crates/kinekino-player/src/presentation/web_ui_adapter/proposals/document_factory.rs (>600)
 file-lines crates/kinekino-player/src/presentation/web_ui_adapter/proposals/initial_panel.rs (>600)
@@ -237,10 +192,8 @@ file-lines crates/kinekino-player/tests/native_product_launch/default_launch/con
 file-lines crates/kinekino-player/tests/native_skip_cli/actual_export.rs (>1000)
 file-lines crates/kinekino-player/tests/support/download_real_probe.rs (>700)
 file-lines crates/kinekino-player/tests/support/owned_process_evidence.rs (>600)
-file-lines crates/kinekino-vad-executor/src/infrastructure/native.rs (>600)
 file-lines crates/kinekino-vad/tests/contract.rs (>800)
 file-lines crates/kinekino-vad/tests/protocol_contract.rs (>600)
-flat-dir crates/kinekino-jobs/src/application
 flat-dir crates/kinekino-player-ui/tests/controller
 flat-dir crates/kinekino-player/src/application
 flat-dir crates/kinekino-player/src/application/api
@@ -262,12 +215,8 @@ flat-dir crates/kinekino-player/src/presentation/web_ui_adapter/proposals
 flat-dir crates/kinekino-player/tests
 flat-dir crates/kinekino-player/tests/jobs
 flat-dir crates/kinekino-player/tests/support
-flat-dir crates/kinekino-source-host/src
-flat-dir crates/kinekino-vad-executor/src/application
-flat-dir crates/kinekino-vad-executor/src/infrastructure
-flat-dir crates/kinekino-vad-worker/src
 r-cfg crates/kinekino-jobs/src/infrastructure/files/mod.rs
-r-cfg crates/kinekino-jobs/src/infrastructure/subtitle_executor.rs
+r-cfg crates/kinekino-jobs/src/infrastructure/subtitle_executor/mod.rs
 r-cfg crates/kinekino-player/src/application/audio_vad/prepared/tests.rs
 r-cfg crates/kinekino-player/src/application/review_source/tests.rs
 r-cfg crates/kinekino-player/src/application/sdk_execution/tests.rs
@@ -278,7 +227,6 @@ r-cfg crates/kinekino-player/src/assembly/meari/async_proposals/tests/policy.rs
 r-cfg crates/kinekino-player/src/assembly/meari/mod.rs
 r-cfg crates/kinekino-player/src/assembly/mod.rs
 r-cfg crates/kinekino-player/src/infrastructure/asset_raster/mod.rs
-r-cfg crates/kinekino-player/src/infrastructure/frame_capture/mod.rs
 r-cfg crates/kinekino-player/src/infrastructure/mod.rs
 r-cfg crates/kinekino-player/src/lib.rs
 r-cfg crates/kinekino-player/src/presentation/mod.rs
@@ -291,29 +239,16 @@ r-cfg crates/kinekino-player/src/presentation/web_ui_adapter/proposals/window_br
 r-cfg crates/kinekino-player/src/test_support/mod.rs
 r-cfg crates/kinekino-player/tests/accepted_card_export_cli.rs
 r-cfg crates/kinekino-player/tests/download_cli.rs
-r-cfg crates/kinekino-player/tests/execution_host_cli.rs
-r-cfg crates/kinekino-player/tests/historical_provenance_cli.rs
 r-cfg crates/kinekino-player/tests/jobs.rs
-r-cfg crates/kinekino-player/tests/local_host.rs
 r-cfg crates/kinekino-player/tests/media_download.rs
 r-cfg crates/kinekino-player/tests/media_download_owned.rs
 r-cfg crates/kinekino-player/tests/native_gui_endpoint.rs
 r-cfg crates/kinekino-player/tests/native_product_launch.rs
 r-cfg crates/kinekino-player/tests/native_skip_cli.rs
 r-cfg crates/kinekino-player/tests/product_gui_launch.rs
-r-cfg crates/kinekino-player/tests/review_mapping_proof_actual.rs
-r-cfg crates/kinekino-player/tests/review_matroska_timeline.rs
-r-cfg crates/kinekino-player/tests/review_playback_b0.rs
-r-cfg crates/kinekino-player/tests/review_startup_actual.rs
-r-cfg crates/kinekino-player/tests/review_worker_actual.rs
-r-cfg crates/kinekino-player/tests/sdk_capability_parity.rs
 r-cfg crates/kinekino-player/tests/snapshot_export_api_cli.rs
-r-cfg crates/kinekino-player/tests/sprite_capture_cli.rs
-r-cfg crates/kinekino-player/tests/sprite_timeline_bundle.rs
-r-cfg crates/kinekino-player/tests/timeline_video_production_actual.rs
 r-cfg crates/kinekino-process/tests/windows_family.rs
 r-cfg crates/kinekino-source-host/src/lib.rs
-r-cfg crates/kinekino-source-host/src/plugin_host/stdio.rs
 r-cfg xtask/src/demo_engine.rs
 r-cfg xtask/src/install.rs
 r-cfg xtask/src/structure/boundary/tests.rs

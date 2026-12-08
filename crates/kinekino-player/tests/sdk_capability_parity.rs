@@ -133,22 +133,20 @@ fn card_export_fixture(request: &mut Request) {
     request.payload = serde_json::to_value(ExportCardReviewPng {
         target,
         position: DecimalU64(0),
-        frame_path: if cfg!(windows) {
-            "D:/parity-frame.png".into()
-        } else {
-            "/kinekino-test/parity-frame.png".into()
-        },
+        frame_path: std::env::temp_dir()
+            .join("kinekino-parity-frame.png")
+            .to_string_lossy()
+            .into(),
         frame_sha256: "4".repeat(64),
         template: TemplateSelection {
             id: "parity-unavailable".into(),
             version: "1".into(),
             declaration_sha256: "5".repeat(64),
         },
-        output_path: if cfg!(windows) {
-            "D:/parity-card-new.png".into()
-        } else {
-            "/kinekino-test/parity-card-new.png".into()
-        },
+        output_path: std::env::temp_dir()
+            .join("kinekino-parity-card-new.png")
+            .to_string_lossy()
+            .into(),
         review_artifact_only: true,
     })
     .unwrap();
@@ -179,11 +177,10 @@ fn production_job_fixture(request: &mut Request) {
                 publication_sha256: "b".repeat(64),
             },
             frames: Vec::new(),
-            output_directory: if cfg!(windows) {
-                "D:/parity-cards".into()
-            } else {
-                "/kinekino-test/parity-cards".into()
-            },
+            output_directory: std::env::temp_dir()
+                .join("kinekino-parity-cards")
+                .to_string_lossy()
+                .into(),
             review_artifact_only: true,
         })
         .unwrap(),

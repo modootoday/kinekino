@@ -35,6 +35,15 @@ impl PlatformHost for UnixHost {
     fn has_handle_execution(&self) -> bool {
         fs::has_handle_execution()
     }
+    fn has_cooperative_process_cancel(&self) -> bool {
+        false
+    }
+    fn executable_suffix(&self) -> &'static str {
+        ""
+    }
+    fn extra_ffmpeg_search_dirs(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
 
 #[cfg(test)]

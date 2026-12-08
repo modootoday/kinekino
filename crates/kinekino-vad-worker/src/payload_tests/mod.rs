@@ -1,4 +1,4 @@
-#[path = "../../kinekino-vad/tests/support/mod.rs"]
+#[path = "../../../kinekino-vad/tests/support/mod.rs"]
 #[allow(dead_code)]
 mod support;
 use crate::payload::{PreparedWorkerPayload, WorkerPayloadPorts};
@@ -18,11 +18,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "payload_tests/control.rs"]
+#[path = "control.rs"]
 mod control;
-#[path = "payload_tests/entry.rs"]
+#[path = "entry.rs"]
 mod entry;
-#[path = "payload_tests/production.rs"]
+#[path = "production.rs"]
 mod production;
 
 struct Control {

@@ -44,3 +44,12 @@ pub fn close_original(file: File) -> Result<(), CloseFailure> {
 pub fn process() -> &'static dyn kinekino_core::platform::process::ProcessOwnership {
     os().process()
 }
+pub fn open_null_sink() -> io::Result<File> {
+    os().open_null_sink()
+}
+pub fn file_from_pipe_reader(reader: std::io::PipeReader) -> File {
+    os().file_from_pipe_reader(reader)
+}
+pub fn file_from_pipe_writer(writer: std::io::PipeWriter) -> File {
+    os().file_from_pipe_writer(writer)
+}

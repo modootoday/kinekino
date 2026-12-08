@@ -8,7 +8,7 @@ mod preparation;
 pub use preparation::{
     DownloadPreparation, PreparedDownload, PreparedDownloadResources, SourceCustody, SourceOpener,
 };
-#[path = "../../src/application/download/transfer.rs"]
+#[path = "../../src/application/download/transfer/mod.rs"]
 mod transfer;
 pub use ports::*;
 pub use transfer::transfer;

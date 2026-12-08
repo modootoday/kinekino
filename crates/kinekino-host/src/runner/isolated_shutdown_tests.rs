@@ -1,6 +1,7 @@
 use super::*;
 use kinekino_player::infrastructure::local_host::{EndpointClient, LocalHost, TransportOptions};
 use std::{
+    io::Read,
     os::windows::process::CommandExt,
     process::{Child, Command, Stdio},
     sync::{
