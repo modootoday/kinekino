@@ -2,8 +2,7 @@
 //! open at the saved point, save (or clear) on checkpoint/stop.
 use super::backend::{BackendStatus, PlaybackBackend};
 use super::control::PlaybackControl;
-use super::resume::ResumePolicy;
-use super::store::ResumeStore;
+use super::resume::{ResumePolicy, ResumeStore};
 use crate::port::error::{ErrorCode, PortError, PortResult};
 
 pub struct ResumingPlayback<B, S> {

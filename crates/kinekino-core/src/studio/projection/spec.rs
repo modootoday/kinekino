@@ -1,5 +1,5 @@
 //! OS-neutral Studio 2.5D/3D Projection DTOs (`Class::Contract`).
-use super::asset_dto::RasterPreviewImage;
+use crate::studio::subject_assets::RasterPreviewImage;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
