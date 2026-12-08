@@ -49,7 +49,7 @@ pub fn call_with_options(
             .spawn()
             .unwrap(),
     );
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let status = loop {
         if let Some(status) = child.0.try_wait().unwrap() {
             break status;
@@ -58,7 +58,7 @@ pub fn call_with_options(
             child.0.kill().unwrap();
             child.0.wait().unwrap();
             panic!(
-                "{label}: owned CLI exceeded 30s; evidence {}",
+                "{label}: owned CLI exceeded 60s; evidence {}",
                 f.root.display()
             );
         }

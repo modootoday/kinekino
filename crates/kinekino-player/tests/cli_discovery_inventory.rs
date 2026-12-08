@@ -25,6 +25,14 @@ impl Drop for Owned {
         }
     }
 }
+struct TempDirGuard(PathBuf);
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+}
 fn digest(path: &Path) -> String {
     kinekino_player::infrastructure::content_digest::sha256(
         &mut File::open(path).unwrap(),
@@ -102,6 +110,7 @@ fn configured_project_proposal_job_stores_match_schemas_without_mutating_initial
     }
     let root = std::env::temp_dir().join(format!("cli-store-discovery-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
+    let _root_guard = TempDirGuard(root.clone());
     let mut stores = Vec::new();
     for name in ["projects", "proposals", "jobs"] {
         let path = root.join(name);
@@ -207,6 +216,7 @@ fn normal_cli_discovery_inventory_has_unique_commands_and_matching_schema_status
     )
     .join(format!("cli-discovery-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
+    let _root_guard = TempDirGuard(root.clone());
     let binary = Path::new(crate::cli_exe::kinekino_cli_exe());
     let before = digest(binary);
     let capabilities = query(&root, 0, &["capabilities", "--json"]);
@@ -257,6 +267,7 @@ fn configured_review_discovery(shard: usize) {
     let binary = Path::new(crate::cli_exe::kinekino_cli_exe());
     let producer = digest(binary);
     let fixture = fixture::Fixture::new();
+    let _fixture_guard = TempDirGuard(fixture.root.clone());
     let host_options = review_discovery_config::frame_options();
     let call = |label: &str, request: &Value| {
         if host_options.is_empty() {
