@@ -64,6 +64,7 @@ impl<E: Engine> Controller<E> {
             muted: self.view.muted,
             speed: self.view.speed,
             auto_next: self.view.auto_next,
+            browse_grid: self.view.browse_grid,
         }
         .clamped()
     }
@@ -74,6 +75,7 @@ impl<E: Engine> Controller<E> {
         self.view.muted = prefs.muted;
         self.view.speed = prefs.speed;
         self.view.auto_next = prefs.auto_next;
+        self.view.browse_grid = prefs.browse_grid;
         let _ = self
             .engine
             .command(&["set", "volume", &format!("{:.0}", prefs.volume)]);

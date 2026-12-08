@@ -105,7 +105,8 @@ impl<E: Engine> Shared<E> {
             return false;
         }
         if self.typing() {
-            if code == Some(KeyCode::Enter)
+            if !self.focus.ime_composing
+                && code == Some(KeyCode::Enter)
                 && self.handle.try_with(focused_id).ok().flatten().as_deref()
                     == Some("studioExportProject")
             {

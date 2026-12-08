@@ -37,13 +37,13 @@ pub fn build(episodes: &[PlaylistItem]) -> String {
     let mut browse_rows = String::new();
     for i in 0..BROWSE_ROWS {
         types.push_str(&format!(
-            " brText{i}: string; noBr{i}: boolean; brTab{i}: string;"
+            " brText{i}: string; noBr{i}: boolean; brTab{i}: string; hasBrThumb{i}: boolean; noBrThumb{i}: boolean;"
         ));
         state.push_str(&format!(
             "  const [br{i}Count, setbr{i}Count] = useState(0);\n"
         ));
         browse_rows.push_str(&format!(
-            "<button id=\"br{i}\" className=\"aw-button aw-episode-row\" hidden={{props.noBr{i}}} tabIndex={{props.brTab{i}}} onClick={{() => setbr{i}Count(p => p + 1)}}><span className=\"kk-grid-thumb\" aria-hidden=\"true\"><span className=\"aw-icon aw-icon-cards\"></span></span><span className=\"aw-episode-row-title\">{{props.brText{i}}}</span></button>\n"
+            "<button id=\"br{i}\" className=\"aw-button aw-episode-row\" hidden={{props.noBr{i}}} tabIndex={{props.brTab{i}}} onClick={{() => setbr{i}Count(p => p + 1)}}><span className=\"kk-grid-thumb\" aria-hidden=\"true\"><video id=\"brThumb{i}\" className=\"kk-grid-thumb-img\" tabIndex=\"-1\" aria-hidden=\"true\" hidden={{props.noBrThumb{i}}}></video><span className=\"aw-icon aw-icon-cards\" hidden={{props.hasBrThumb{i}}}></span></span><span className=\"aw-episode-row-title\">{{props.brText{i}}}</span></button>\n"
         ));
     }
     for button in BUTTONS {

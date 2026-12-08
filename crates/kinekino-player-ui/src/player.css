@@ -84,7 +84,9 @@
 .kk-player-root .kk-browse-panel [role="list"].kk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 108px; gap: var(--aw-space-2); padding: 0; }
 .kk-player-root .kk-browse-panel .kk-grid .aw-episode-row { height: 100%; flex-direction: column; justify-content: space-between; align-items: stretch; padding: var(--aw-space-3); background: var(--aw-surface-field); border: var(--aw-border-thin) solid var(--aw-border-control); border-radius: var(--aw-radius-control); overflow: hidden; white-space: normal; }
 .kk-player-root .kk-browse-panel .kk-grid .aw-episode-row:not(:disabled):hover { background: var(--aw-surface-hover); border-color: var(--aw-accent); }
-.kk-player-root .kk-browse-panel .kk-grid .kk-grid-thumb { display: flex; align-items: center; justify-content: center; height: 42px; border-radius: var(--aw-radius-small); background: var(--aw-surface-chrome); color: var(--aw-text-muted); }
+.kk-player-root .kk-browse-panel .kk-grid .kk-grid-thumb { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; height: 42px; border-radius: var(--aw-radius-small); background: var(--aw-surface-chrome); color: var(--aw-text-muted); }
+.kk-player-root .kk-browse-panel .kk-grid .kk-grid-thumb-img { width: 100%; height: 100%; object-fit: cover; }
+.kk-player-root .kk-browse-panel .kk-grid .kk-grid-thumb-img[hidden] { display: none; }
 .kk-player-root .kk-browse-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--aw-space-2); padding-top: var(--aw-space-2); }
 .kk-player-root .kk-browse-actions[hidden] { display: none; }
 .kk-player-root .kk-browse-panel #browseMore { flex: 0 0 auto; align-self: center; min-width: var(--aw-start-action); }

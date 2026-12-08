@@ -14,6 +14,7 @@ impl SourceProvider for Fake {
                 },
                 title: query.into(),
                 kind: SourceItemKind::Playable,
+                thumbnail: None,
             }],
             next_page: None,
         })

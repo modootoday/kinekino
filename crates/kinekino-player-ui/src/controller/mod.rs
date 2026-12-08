@@ -111,6 +111,7 @@ pub struct Controller<E: Engine> {
     catalog: Option<Arc<dyn Catalog>>,
     /// The plugin call in flight, if any.
     pending: Option<Pending>,
+    thumbs: jobs::BrowseThumbs,
     /// The engine open in flight, if any.
     opening: Option<opening::Opening>,
     /// Queued initial file index staged prior to surface creation.
@@ -160,6 +161,7 @@ impl<E: Engine> Controller<E> {
             notice_since: None,
             catalog: None,
             pending: None,
+            thumbs: jobs::BrowseThumbs::default(),
             opening: None,
             staged: None,
             trail: Vec::new(),
@@ -402,7 +404,7 @@ impl<E: Engine> Controller<E> {
             | Command::BrowseBack
             | Command::BrowseRetry
             | Command::BrowseSearch(_) => self.browse(&command),
-            Command::BrowseLayout => self.view.browse_grid = !self.view.browse_grid,
+            Command::BrowseLayout => self.toggle_browse_layout(),
             // Esc: menu (menu::route) → episode panel → browse back → leave fullscreen.
             Command::ExitFullscreen if self.view.panel_open && !self.view.fullscreen => {
                 self.view.panel_open = false;
@@ -507,7 +509,8 @@ impl<E: Engine> Controller<E> {
 
     /// Reads time and duration from the engine; true when the view changed.
     pub fn poll(&mut self) -> bool {
-        let settled = self.settle(None) | self.settle_open() | self.poll_studio();
+        let settled =
+            self.settle(None) | self.settle_open() | self.poll_studio() | self.settle_thumbs();
         // While opening, the replaced file's time and end say nothing about the new one.
         if !self.view.has_media || self.opening.is_some() {
             return settled;

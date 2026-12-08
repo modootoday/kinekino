@@ -12,8 +12,8 @@ metadata = ["request"]
 parent-stream = ["metadata"]
 parent-host = ["parent-stream"]
 parent-host-test-support = ["parent-host", "kinekino-process/test-support"]
-http-worker = ["metadata", "worker-buffer", "dep:reqwest"]
-worker-ipc = ["http-worker", "dep:tokio"]
+http-worker = ["metadata", "worker-buffer"]
+worker-ipc = ["http-worker"]
 
 [dependencies]
 kinekino-core.workspace = true
@@ -27,8 +27,9 @@ base64.workspace = true
 ring.workspace = true
 url = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
-tokio = { workspace = true, optional = true, features = ["rt", "net", "time"] }
-reqwest = { workspace = true, optional = true, features = ["rustls-tls"] }
+tokio = { workspace = true, features = ["rt", "net", "time"] }
+reqwest = { workspace = true, features = ["rustls-tls"] }
+image = { workspace = true, features = ["png", "jpeg", "webp"] }
 
 [dev-dependencies]
 kinekino-platform.workspace = true

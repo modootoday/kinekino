@@ -54,6 +54,8 @@ pub(super) struct FocusTracker {
     error_empty: bool,
     menu: bool,
     context: bool,
+    pub(super) ime_composing: bool,
+    pub(super) deferred_props: bool,
     studio: studio::StudioFocusState,
 }
 
@@ -279,7 +281,12 @@ fn guard_hidden_focus(doc: &mut InteractiveDocument, view: &View) {
 
 /// Syncs DOM focus on menu open, deferred arrow/Tab/Esc steps, and browse enter/exit,
 /// then ensures DOM focus never remains on a hidden or disabled element.
-pub(super) fn sync_focus(doc: &mut InteractiveDocument, view: &View, tracker: &mut FocusTracker) {
+/// Returns `true` when blurring a text input clears active IME composition with deferred props.
+pub(super) fn sync_focus(
+    doc: &mut InteractiveDocument,
+    view: &View,
+    tracker: &mut FocusTracker,
+) -> bool {
     studio::sync_studio_focus(doc, view, &mut tracker.studio);
     if !view.studio.open {
         sync_menu_focus(doc, view, tracker);
@@ -297,6 +304,19 @@ pub(super) fn sync_focus(doc: &mut InteractiveDocument, view: &View, tracker: &m
         focus_id(doc, &id);
     }
     guard_hidden_focus(doc, view);
+    if tracker.ime_composing
+        && !doc
+            .renderer
+            .document
+            .get_focussed_node_id()
+            .and_then(|id| doc.renderer.document.get_node(id))
+            .and_then(|n| n.element_data())
+            .is_some_and(|e| e.text_input_data().is_some())
+    {
+        tracker.ime_composing = false;
+        return std::mem::take(&mut tracker.deferred_props);
+    }
+    false
 }
 
 fn menu_handles(code: KeyCode) -> bool {
@@ -314,6 +334,44 @@ fn menu_handles(code: KeyCode) -> bool {
 }
 
 impl<E: Engine> Shared<E> {
+    pub(super) fn on_ime(&mut self, ime: &winit::event::Ime) {
+        match ime {
+            winit::event::Ime::Preedit(s, _) if !s.is_empty() => self.focus.ime_composing = true,
+            winit::event::Ime::Preedit(..)
+            | winit::event::Ime::Commit(_)
+            | winit::event::Ime::Disabled => self.clear_ime(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn clear_ime(&mut self) {
+        self.focus.ime_composing = false;
+        if std::mem::take(&mut self.focus.deferred_props) {
+            self.dirty = true;
+        }
+    }
+
+    pub(super) fn sync_ime_blur(&mut self) {
+        if self.focus.ime_composing && !self.typing() {
+            self.clear_ime();
+        }
+    }
+
+    pub(super) fn take_commit_props(
+        &mut self,
+    ) -> Option<std::collections::BTreeMap<String, meari::domain::Value>> {
+        if !self.dirty {
+            return None;
+        }
+        if self.focus.ime_composing && self.typing() {
+            self.dirty = false;
+            self.focus.deferred_props = true;
+            return None;
+        }
+        self.dirty = false;
+        Some(self.session.props(&self.controller.view))
+    }
+
     fn menu_open(&self) -> bool {
         self.controller.view.menu_open || self.controller.view.context_menu.is_some()
     }
@@ -395,12 +453,14 @@ impl<E: Engine> Shared<E> {
             return true;
         }
         if self.typing() {
-            if code == Some(KeyCode::Enter) {
-                self.collect();
-                let query = self.session.query().to_owned();
-                self.run(Command::BrowseSearch(query));
-            } else if code == Some(KeyCode::Escape) {
-                self.run(Command::ExitFullscreen);
+            if !self.focus.ime_composing {
+                if code == Some(KeyCode::Enter) {
+                    self.collect();
+                    let query = self.session.query().to_owned();
+                    self.run(Command::BrowseSearch(query));
+                } else if code == Some(KeyCode::Escape) {
+                    self.run(Command::ExitFullscreen);
+                }
             }
             return false;
         }

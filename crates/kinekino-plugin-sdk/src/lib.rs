@@ -20,7 +20,7 @@
 //! impl SourcePlugin for Demo {
 //!     fn browse(&mut self, category: &Ref, _page: u32) -> Response {
 //!         let reference = Ref { provider: category.provider.clone(), id: "a".into() };
-//!         let item = Item { reference, title: "A".into(), kind: Some(ItemKind::Playable) };
+//!         let item = Item { reference, title: "A".into(), kind: Some(ItemKind::Playable), thumbnail: None };
 //!         Response::Page { items: vec![item], next_page: None }
 //!     }
 //! }

@@ -15,6 +15,9 @@ pub struct StudioPreviewTexture {
     subj_rev: u64,
     a2d_rev: u64,
     proj_rev: u64,
+    browse_rev: u64,
+    browse_grid: bool,
+    browse_uploaded: Vec<bool>,
     uploads: u64,
     last_target: Option<&'static str>,
 }
@@ -30,7 +33,9 @@ impl StudioPreviewTexture {
 
     pub fn has_pending(&self, view: &View) -> bool {
         if !view.studio.open {
-            return false;
+            return view.browsing
+                && view.browse_grid
+                && (!self.browse_grid || view.browse_thumb_rev != self.browse_rev);
         }
         match view.studio.workspace {
             StudioWorkspace::Subject => {
@@ -52,7 +57,7 @@ impl StudioPreviewTexture {
 
     pub fn sync(&mut self, doc: &mut InteractiveDocument, view: &View) -> Result<bool, String> {
         if !view.studio.open {
-            return Ok(false);
+            return self.sync_browse(doc, view);
         }
         match view.studio.workspace {
             StudioWorkspace::Subject => {
@@ -101,6 +106,53 @@ impl StudioPreviewTexture {
             }
             _ => Ok(false),
         }
+    }
+
+    fn sync_browse(&mut self, doc: &mut InteractiveDocument, view: &View) -> Result<bool, String> {
+        if !view.browsing || !view.browse_grid {
+            self.browse_grid = false;
+            return Ok(false);
+        }
+        if self.browse_grid && view.browse_thumb_rev == self.browse_rev {
+            return Ok(false);
+        }
+        if self.browse_uploaded.len() < crate::catalog::BROWSE_ROWS {
+            self.browse_uploaded
+                .resize(crate::catalog::BROWSE_ROWS, false);
+        }
+        let mut changed = false;
+        for i in 0..crate::catalog::BROWSE_ROWS {
+            let elem_id = format!("brThumb{i}");
+            if let Some(Some(img)) = view.browse_thumbs.get(i) {
+                let preview = RasterPreviewImage {
+                    width: img.width,
+                    height: img.height,
+                    rgba: img.rgba.clone(),
+                };
+                upload_raster(doc, &elem_id, &preview)?;
+                self.browse_uploaded[i] = true;
+                self.uploads += 1;
+                changed = true;
+            } else if self.browse_uploaded[i] {
+                clear_raster(doc, &elem_id);
+                self.browse_uploaded[i] = false;
+                changed = true;
+            }
+        }
+        self.browse_rev = view.browse_thumb_rev;
+        self.browse_grid = true;
+        Ok(changed)
+    }
+}
+
+fn clear_raster(document: &mut InteractiveDocument, element_id: &str) {
+    let dom = &mut document.renderer.document;
+    if let Some(id) = dom.get_element_by_id(element_id)
+        && let Some(node) = dom.get_node_mut(id)
+        && let Some(element) = node.element_data_mut()
+    {
+        element.special_data = SpecialElementData::None;
+        node.clear_layout_cache();
     }
 }
 

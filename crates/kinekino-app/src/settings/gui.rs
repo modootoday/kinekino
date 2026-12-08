@@ -88,7 +88,29 @@ impl<'a> Controller<'a> {
     }
 }
 
-/// `settings gui [YYYY-MM] [--smoke] [--capture <file.png>]`.
+fn parse_dim(flag: &str, value: Option<&str>) -> Result<u32, (u8, String)> {
+    let raw = value.ok_or_else(|| {
+        (
+            2,
+            invalid(format!("{flag} needs a pixel integer")).to_json(),
+        )
+    })?;
+    let n: u32 = raw.parse().map_err(|_| {
+        (
+            2,
+            invalid(format!("{flag} must be a positive integer (1..=8192)")).to_json(),
+        )
+    })?;
+    if n == 0 || n > 8192 {
+        return Err((
+            2,
+            invalid(format!("{flag} must be between 1 and 8192")).to_json(),
+        ));
+    }
+    Ok(n)
+}
+
+/// `settings gui [YYYY-MM] [--smoke] [--capture <file.png>] [--width <px>] [--height <px>]`.
 pub fn run(
     args: &Args,
     env: &Env,
@@ -98,6 +120,8 @@ pub fn run(
     let mut smoke = false;
     let mut month = None;
     let mut capture = None;
+    let mut width = None;
+    let mut height = None;
     let mut i = 2;
     while let Some(arg) = args.get(i) {
         match arg {
@@ -107,6 +131,20 @@ pub fn run(
                 capture = args.get(i).map(PathBuf::from);
                 if capture.is_none() {
                     return (2, invalid("--capture needs a .png path").to_json());
+                }
+            }
+            "--width" => {
+                i += 1;
+                match parse_dim("--width", args.get(i)) {
+                    Ok(v) => width = Some(v),
+                    Err(e) => return e,
+                }
+            }
+            "--height" => {
+                i += 1;
+                match parse_dim("--height", args.get(i)) {
+                    Ok(v) => height = Some(v),
+                    Err(e) => return e,
                 }
             }
             m if month.is_none() && !m.starts_with('-') => month = Some(m.to_owned()),
@@ -124,7 +162,9 @@ pub fn run(
     }
     let mut controller = Controller::new(env, credentials, month.unwrap_or_else(current_month));
     controller.capture = capture;
-    let outcome = window.run("kinekino 설정", smoke, &mut |m| controller.handle(m));
+    let outcome = window.run_with_size("kinekino 설정", smoke, width, height, &mut |m| {
+        controller.handle(m)
+    });
     match outcome {
         Ok(()) => (
             0,

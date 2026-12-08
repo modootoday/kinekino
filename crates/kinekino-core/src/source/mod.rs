@@ -63,6 +63,15 @@ pub struct SourceItem {
     pub reference: SourceRef,
     pub title: String,
     pub kind: SourceItemKind,
+    pub thumbnail: Option<String>,
+}
+
+/// Decoded RGBA8 thumbnail raster fetched within the provider's `media_hosts` policy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThumbnailImage {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
 }
 
 /// What selecting a listed item opens.

@@ -21,6 +21,7 @@ fn sample() -> PlayerPrefs {
         muted: true,
         speed: 1.5,
         auto_next: true,
+        browse_grid: false,
     }
 }
 
@@ -70,4 +71,23 @@ fn newer_version_is_not_overwritten() {
     assert_eq!(err.code, ErrorCode::Unsupported);
     let body = std::fs::read_to_string(&path).unwrap();
     assert!(body.contains("\"version\":9"));
+}
+
+#[test]
+fn browse_grid_round_trips_and_legacy_v1_defaults_false() {
+    let prefs = PlayerPrefs {
+        browse_grid: true,
+        ..sample()
+    };
+    let body = format::encode(&prefs).unwrap();
+    assert_eq!(format::decode(&body), format::Decoded::V1(prefs));
+
+    let legacy = br#"{"version":1,"volume":65,"muted":true,"speed":1.5,"auto_next":true}"#;
+    assert_eq!(
+        format::decode(legacy),
+        format::Decoded::V1(PlayerPrefs {
+            browse_grid: false,
+            ..sample()
+        })
+    );
 }

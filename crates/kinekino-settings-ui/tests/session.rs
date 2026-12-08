@@ -134,3 +134,24 @@ fn layout_stylesheet_uses_only_design_tokens() {
         );
     }
 }
+
+#[test]
+fn mount_with_viewport_sets_custom_dimensions() {
+    let (_, doc) = Session::mount_with_viewport(
+        page(Value::Null),
+        meari_native::domain::Viewport {
+            width: 960,
+            height: 540,
+            dark: true,
+        },
+    )
+    .unwrap();
+    assert_eq!((doc.viewport.width, doc.viewport.height), (960, 540));
+}
+
+#[test]
+fn ime_composing_suppresses_escape_close() {
+    assert!(!kinekino_settings_ui::should_handle_escape(true, true));
+    assert!(kinekino_settings_ui::should_handle_escape(false, true));
+    assert!(!kinekino_settings_ui::should_handle_escape(false, false));
+}

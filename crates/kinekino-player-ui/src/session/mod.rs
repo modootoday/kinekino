@@ -38,6 +38,16 @@ pub const VIEWPORT: Viewport = Viewport {
     dark: true,
 };
 
+pub fn resolve_viewport(width: Option<u32>, height: Option<u32>) -> Result<Viewport, String> {
+    let viewport = Viewport {
+        width: width.unwrap_or(VIEWPORT.width),
+        height: height.unwrap_or(VIEWPORT.height),
+        dark: VIEWPORT.dark,
+    };
+    viewport.validate()?;
+    Ok(viewport)
+}
+
 /// A fixed design-review document (examples only): its TSX exports `KinekinoPlayer`, and
 /// its extra stylesheets and icons are added to the player's.
 #[derive(Debug, Clone, Default)]
@@ -259,6 +269,16 @@ impl Session {
         view: &View,
         mockup: Option<&Mockup>,
     ) -> Result<(Self, InteractiveDocument), String> {
+        Self::mount_with_viewport(view, mockup, VIEWPORT)
+    }
+
+    /// Like `mount_with`, with an explicit validated viewport.
+    pub fn mount_with_viewport(
+        view: &View,
+        mockup: Option<&Mockup>,
+        viewport: Viewport,
+    ) -> Result<(Self, InteractiveDocument), String> {
+        viewport.validate()?;
         let tsx = mockup.map_or_else(|| source::build(&view.playlist), |m| m.tsx.clone());
         let entry = BuildPath::try_from(ENTRY.to_owned())?;
         let graph = meari::parse_module_graph(&entry, &BTreeMap::from([(entry.clone(), tsx)]))
@@ -277,7 +297,7 @@ impl Session {
         let document = InteractiveDocument::from_module_program_with_assets(
             program,
             &styles.css,
-            VIEWPORT,
+            viewport,
             styles.assets,
         )?;
         let session = Self {

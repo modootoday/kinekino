@@ -12,7 +12,7 @@ mod window;
 pub use maximize::{MAXIMIZE_SETTLE, MaximizeFollow};
 pub use session::{HostControl, Session};
 pub use styles::{Styles, fetch_fonts, prepare_with};
-pub use window::MeariSettingsWindow;
+pub use window::{MeariSettingsWindow, should_handle_escape};
 
 /// The invalid batch a smoke run applies: shows the atomic-reject path on screen.
 pub const SMOKE_EDITS: &str =

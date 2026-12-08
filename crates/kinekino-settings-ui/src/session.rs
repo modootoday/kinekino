@@ -13,6 +13,16 @@ pub const VIEWPORT: Viewport = Viewport {
     height: 720,
     dark: true,
 };
+
+pub fn resolve_viewport(width: Option<u32>, height: Option<u32>) -> Result<Viewport, String> {
+    let viewport = Viewport {
+        width: width.unwrap_or(VIEWPORT.width),
+        height: height.unwrap_or(VIEWPORT.height),
+        dark: VIEWPORT.dark,
+    };
+    viewport.validate()?;
+    Ok(viewport)
+}
 const ENTRY: &str = "settings/settings-window.tsx";
 
 /// What the page edits look like now versus the page model.
@@ -91,6 +101,15 @@ fn initial_choices(page: &Value) -> BTreeMap<usize, String> {
 impl Session {
     /// Mounts the page as a Meari document (fixed rows, initial values in source state).
     pub fn mount(page: Value) -> Result<(Self, InteractiveDocument), String> {
+        Self::mount_with_viewport(page, VIEWPORT)
+    }
+
+    /// Mounts the page with an explicit validated viewport.
+    pub fn mount_with_viewport(
+        page: Value,
+        viewport: Viewport,
+    ) -> Result<(Self, InteractiveDocument), String> {
+        viewport.validate()?;
         let (tsx, rows) = source::build(&page);
         let entry = BuildPath::try_from(ENTRY.to_owned())?;
         let graph = meari::parse_module_graph(&entry, &BTreeMap::from([(entry.clone(), tsx)]))
@@ -106,7 +125,7 @@ impl Session {
         let document = InteractiveDocument::from_module_program_with_assets(
             program,
             &styles.css,
-            VIEWPORT,
+            viewport,
             styles.assets,
         )?;
         let counts = BUTTONS.iter().map(|b| (*b, 0)).collect();

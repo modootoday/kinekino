@@ -100,3 +100,73 @@ fn player_catalog_browses_the_fake_plugin() {
     assert_eq!(catalog.browse(&other, 1), Err(SourceError::NotFound));
     std::fs::remove_dir_all(root).ok();
 }
+
+#[test]
+fn player_catalog_thumbnail_enforces_media_hosts_and_decodes_loopback_png() {
+    use kinekino_player_ui::Catalog;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let (_serial, root, env) = setup("thumb");
+    let dir = root.join("fixture");
+    let exe = dir.join(format!("plugin{}", std::env::consts::EXE_SUFFIX));
+    let manifest = serde_json::json!({
+        "id": "com.example.fixture", "version": "0.1.0", "api": "source/1",
+        "capabilities": ["browse"], "media_hosts": ["127.0.0.1"],
+        "executable": exe.file_name().unwrap().to_str().unwrap(),
+    });
+    std::fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
+
+    // Minimal valid 1x1 RGBA PNG.
+    let png_bytes: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 255, 255, 255,
+        127, 0, 9, 251, 3, 253, 42, 134, 227, 138, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut buf = [0u8; 512];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            if req.contains("GET /redirect ") {
+                let _ = stream.write_all(
+                    b"HTTP/1.1 302 Found\r\nLocation: https://evil.example.test/x.png\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            } else {
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    png_bytes.len()
+                );
+                let _ = stream.write_all(hdr.as_bytes());
+                let _ = stream.write_all(png_bytes);
+            }
+        }
+    });
+
+    let catalog = kinekino_app::plugins::PluginCatalog::discover(&env);
+    let img = catalog
+        .thumbnail("com.example.fixture", &format!("http://{addr}/ok.png"))
+        .unwrap();
+    assert_eq!((img.width, img.height, img.rgba.len()), (1, 1, 4));
+    assert!(
+        catalog
+            .thumbnail("com.example.fixture", &format!("http://{addr}/redirect"))
+            .is_err()
+    );
+    assert!(
+        catalog
+            .thumbnail("com.example.fixture", "https://evil.example.test/x.png")
+            .is_err()
+    );
+    assert_eq!(
+        catalog.thumbnail("com.example.missing", "https://127.0.0.1/x.png"),
+        Err(SourceError::NotFound)
+    );
+    let _ = srv.join();
+    std::fs::remove_dir_all(root).ok();
+}

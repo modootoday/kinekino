@@ -99,8 +99,11 @@ impl SharedHarness {
             .dirty
             .then(|| self.shared.session.props(&self.shared.controller.view));
         self.shared.dirty = false;
-        let view = &self.shared.controller.view;
-        let focus = &mut self.shared.focus;
+        let (view, focus, dirty) = (
+            &self.shared.controller.view,
+            &mut self.shared.focus,
+            &mut self.shared.dirty,
+        );
         let stamp = self.shared.handle.stamp().unwrap();
         self.shared
             .handle
@@ -108,7 +111,7 @@ impl SharedHarness {
                 if let Some(props) = props {
                     doc.update_module_props(props)?;
                 }
-                sync_focus(doc, view, focus);
+                *dirty |= sync_focus(doc, view, focus);
                 Ok(())
             })
             .unwrap();
@@ -428,4 +431,119 @@ fn studio_enter_exit_restores_prior_focus_and_isolates_player_shortcuts() {
     assert!(h.key(ModifiersState::empty(), KeyCode::Escape, true));
     assert!(!h.shared.controller.view.studio.open);
     assert_eq!(h.focused().as_deref(), Some("studioEntry"));
+}
+
+#[test]
+fn ime_composition_suppresses_enter_escape_and_defers_prop_patch() {
+    let mut h = SharedHarness::new(browse_view(true, false, "", &["Work 0"]));
+    assert_eq!(h.focused().as_deref(), Some("browseQuery"));
+
+    // Start Korean IME preedit ("ㅎ") in DOM text editor without updating React queryAt state.
+    h.shared
+        .on_ime(&winit::event::Ime::Preedit("ㅎ".into(), Some((0, 1))));
+    let stamp = h.shared.handle.stamp().unwrap();
+    h.shared
+        .handle
+        .try_reproject(&stamp, |doc| -> Result<(), String> {
+            let dom = &mut doc.renderer.document;
+            let nid = dom.get_element_by_id("browseQuery").unwrap();
+            dom.get_node_mut(nid)
+                .unwrap()
+                .element_data_mut()
+                .unwrap()
+                .text_input_data_mut()
+                .unwrap()
+                .editor
+                .set_text("ㅎ");
+            Ok(())
+        })
+        .unwrap();
+
+    // Background dirty commit while composing must NOT clobber the preedit!
+    h.shared.dirty = true;
+    let props = h.shared.take_commit_props();
+    assert!(
+        props.is_none(),
+        "props update must defer during IME preedit"
+    );
+    h.shared
+        .handle
+        .try_with(|doc| {
+            let dom = &doc.renderer.document;
+            let nid = dom.get_element_by_id("browseQuery").unwrap();
+            let text = dom
+                .get_node(nid)
+                .unwrap()
+                .element_data()
+                .unwrap()
+                .text_input_data()
+                .unwrap()
+                .editor
+                .text()
+                .to_string();
+            assert_eq!(text, "ㅎ");
+        })
+        .unwrap();
+
+    // Enter and Escape during IME composition must NOT submit search or exit browse.
+    assert!(!h.key(ModifiersState::empty(), KeyCode::Enter, true));
+    assert!(h.shared.controller.view.browsing);
+    assert_eq!(h.shared.controller.view.browse_heading, "샘플 소스 A");
+    assert!(!h.key(ModifiersState::empty(), KeyCode::Escape, true));
+    assert!(h.shared.controller.view.browsing);
+
+    // Commit ("한") clears ime_composing and marks deferred props dirty for flush.
+    h.shared.on_ime(&winit::event::Ime::Commit("한".into()));
+    assert!(!h.shared.focus.ime_composing);
+    assert!(
+        h.shared.dirty,
+        "deferred props must flush after Ime::Commit"
+    );
+
+    // Disabled / Focused(false) clears ime_composing cleanly.
+    h.shared
+        .on_ime(&winit::event::Ime::Preedit("ㄱ".into(), None));
+    assert!(h.shared.focus.ime_composing);
+    h.shared.clear_ime();
+    assert!(!h.shared.focus.ime_composing);
+}
+
+#[test]
+fn ime_blur_via_sync_focus_flushes_deferred_props() {
+    let mut h = SharedHarness::new(browse_view(true, false, "", &["Work 0"]));
+    assert_eq!(h.focused().as_deref(), Some("browseQuery"));
+    h.shared
+        .on_ime(&winit::event::Ime::Preedit("ㅎ".into(), Some((0, 1))));
+    h.shared.dirty = true;
+    assert!(h.shared.take_commit_props().is_none());
+    assert!(h.shared.focus.deferred_props);
+    assert!(!h.shared.dirty);
+
+    // In-window blur during active IME (error mood moves focus from browseQuery to browseRetry)
+    // must clear ime_composing AND flush deferred_props into dirty = true.
+    h.shared.controller.view.browse_rows.clear();
+    h.shared.controller.view.browse_status = "연결 실패".into();
+    h.shared.controller.view.browse_mood = "error";
+    h.reproject();
+
+    assert_ne!(h.focused().as_deref(), Some("browseQuery"));
+    assert!(!h.shared.focus.ime_composing);
+    assert!(!h.shared.focus.deferred_props);
+    assert!(
+        h.shared.dirty,
+        "deferred_props must flip dirty to true when sync_focus blurs text input"
+    );
+    assert!(h.shared.take_commit_props().is_some());
+
+    // Direct DOM blur (e.g. pointer/Tab inside driver.window_event) without reproject also flushes.
+    h.focus("browseQuery");
+    h.shared
+        .on_ime(&winit::event::Ime::Preedit("ㄱ".into(), Some((0, 1))));
+    h.shared.dirty = true;
+    assert!(h.shared.take_commit_props().is_none());
+    h.focus("browseSearch");
+    h.shared.sync_ime_blur();
+    assert!(!h.shared.focus.ime_composing);
+    assert!(!h.shared.focus.deferred_props);
+    assert!(h.shared.dirty);
 }

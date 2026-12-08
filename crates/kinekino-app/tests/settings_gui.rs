@@ -22,6 +22,7 @@ fn fixture(name: &str) -> (std::path::PathBuf, Env) {
 struct FakeWindow {
     script: Vec<Value>,
     seen_smoke: RefCell<Option<bool>>,
+    seen_size: RefCell<Option<(Option<u32>, Option<u32>)>>,
     replies: RefCell<Vec<WindowReply>>,
 }
 
@@ -37,6 +38,17 @@ impl SettingsWindowPort for FakeWindow {
             }
         }
         Err(io::Error::other("page never closed"))
+    }
+    fn run_with_size(
+        &self,
+        title: &str,
+        smoke: bool,
+        width: Option<u32>,
+        height: Option<u32>,
+        on: &mut dyn FnMut(&str) -> WindowReply,
+    ) -> io::Result<()> {
+        *self.seen_size.borrow_mut() = Some((width, height));
+        self.run(title, smoke, on)
     }
 }
 
@@ -62,6 +74,7 @@ fn window_flow_page_atomic_apply_dialog_and_close() {
             json!({"op":"close"}),
         ],
         seen_smoke: RefCell::default(),
+        seen_size: RefCell::default(),
         replies: RefCell::default(),
     };
     let store = SessionCredentialStore::new();
@@ -119,6 +132,7 @@ fn smoke_ready_closes_and_requests_capture() {
     let window = FakeWindow {
         script: vec![json!({"op":"ready","rendered":20,"dialog":false,"errors_shown":""})],
         seen_smoke: RefCell::default(),
+        seen_size: RefCell::default(),
         replies: RefCell::default(),
     };
     let png = dir.join("shot.png");
@@ -159,5 +173,38 @@ fn unsupported_window_port_maps_to_unsupported_error() {
     );
     assert_eq!(code, 2);
     assert!(out.contains("settings page|apply"), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn width_and_height_forward_to_window_port_and_reject_invalid() {
+    let (dir, env) = fixture("size");
+    let store = SessionCredentialStore::new();
+    let window = FakeWindow {
+        script: vec![json!({"op":"ready","rendered":20,"dialog":false,"errors_shown":""})],
+        seen_smoke: RefCell::default(),
+        seen_size: RefCell::default(),
+        replies: RefCell::default(),
+    };
+    let (code, out) = run(
+        &Args::new([
+            "settings", "gui", "--width", "960", "--height", "540", "--smoke",
+        ]),
+        &env,
+        &store,
+        &window,
+    );
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(*window.seen_size.borrow(), Some((Some(960), Some(540))));
+    for bad in [
+        vec!["settings", "gui", "--width", "0"],
+        vec!["settings", "gui", "--height", "abc"],
+        vec!["settings", "gui", "--width", "99999"],
+        vec!["settings", "gui", "--width"],
+        vec!["settings", "gui", "--height"],
+    ] {
+        let (c, _) = run(&Args::new(bad.clone()), &env, &store, &window);
+        assert_eq!(c, 2, "expected usage exit 2 for {bad:?}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

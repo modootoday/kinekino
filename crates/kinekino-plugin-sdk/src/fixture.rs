@@ -21,6 +21,7 @@ impl SourcePlugin for FixturePlugin {
                 },
                 title: format!("Fixture {} page {page}", category.id),
                 kind: None,
+                thumbnail: None,
             }],
             next_page: Some(page + 1),
         }

@@ -29,6 +29,30 @@ fn source_wire_goldens_roundtrip() {
 }
 
 #[test]
+fn source_item_thumbnail_roundtrips_and_omits_when_none() {
+    use kinekino_plugin_sdk::wire::source::{Item, ItemKind, Ref};
+    let with_thumb = Item {
+        reference: Ref {
+            provider: "p".into(),
+            id: "1".into(),
+        },
+        title: "One".into(),
+        kind: Some(ItemKind::Container),
+        thumbnail: Some("https://media.example.test/thumb.png".into()),
+    };
+    let encoded = serde_json::to_value(&with_thumb).unwrap();
+    assert_eq!(encoded["thumbnail"], "https://media.example.test/thumb.png");
+    let decoded: Item = serde_json::from_value(encoded).unwrap();
+    assert_eq!(decoded, with_thumb);
+
+    let without_thumb: Item =
+        serde_json::from_str(r#"{"ref":{"provider":"p","id":"2"},"title":"Two"}"#).unwrap();
+    assert_eq!(without_thumb.thumbnail, None);
+    let omitted = serde_json::to_value(&without_thumb).unwrap();
+    assert!(omitted.get("thumbnail").is_none());
+}
+
+#[test]
 fn document_wire_goldens_roundtrip() {
     let tag = Some((PROTOCOL_FIELD, DOCUMENT_PROTOCOL));
     assert_eq!(roundtrip::<DocRequest>(golden::DOCUMENT_REQUESTS, tag), 5);

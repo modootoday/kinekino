@@ -12,6 +12,9 @@ impl<E: Engine> Controller<E> {
         self.view.browse_heading = heading;
         self.listing = items;
         self.view.browse_listing += 1;
+        self.thumbs.reset(self.view.browse_listing);
+        self.view.browse_thumbs.clear();
+        self.view.browse_thumb_rev += 1;
         self.next_page = next;
         self.view.browse_status.clear();
         self.view.browse_mood = "";
@@ -25,8 +28,60 @@ impl<E: Engine> Controller<E> {
             .take(BROWSE_ROWS)
             .map(|i| i.title.clone())
             .collect();
+        self.view
+            .browse_thumbs
+            .resize(self.view.browse_rows.len(), None);
         self.view.browse_more = self.next_page.is_some() && self.listing.len() < BROWSE_ROWS;
         self.view.browse_search = !self.trail.is_empty();
+        self.start_browse_thumbs();
+    }
+
+    pub(super) fn toggle_browse_layout(&mut self) {
+        self.view.browse_grid = !self.view.browse_grid;
+        self.prefs_changed();
+        self.start_browse_thumbs();
+    }
+
+    pub(super) fn start_browse_thumbs(&mut self) {
+        if !self.view.browsing || !self.view.browse_grid {
+            return;
+        }
+        let Some(catalog) = &self.catalog else {
+            return;
+        };
+        let listing = self.view.browse_listing;
+        if self.thumbs.listing != listing {
+            self.thumbs.reset(listing);
+        }
+        let end = self.view.browse_rows.len();
+        let start = self.thumbs.started.min(end);
+        let tasks: Vec<(usize, String, String)> = (start..end)
+            .filter_map(|i| {
+                let item = self.listing.get(i)?;
+                let url = item.thumbnail.as_ref()?;
+                Some((i, item.reference.provider.clone(), url.clone()))
+            })
+            .collect();
+        self.thumbs.started = end;
+        self.thumbs.start(catalog, listing, tasks);
+    }
+
+    pub(super) fn settle_thumbs(&mut self) -> bool {
+        let listing = self.view.browse_listing;
+        let mut changed = false;
+        for res in self.thumbs.drain() {
+            if res.listing != listing {
+                continue;
+            }
+            if let Ok(img) = res.image
+                && let Some(slot) = self.view.browse_thumbs.get_mut(res.index)
+            {
+                *slot = Some(img);
+                self.view.browse_thumb_rev += 1;
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub(super) fn show_sources(&mut self) {
