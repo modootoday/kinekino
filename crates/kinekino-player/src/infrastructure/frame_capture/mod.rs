@@ -92,12 +92,13 @@ impl FfmpegFrameCapture {
     ) -> Self {
         let (ffmpeg, ffmpeg_program) = ffmpeg.unzip();
         let (ffprobe, ffprobe_program) = ffprobe.unzip();
+        let probe_timeout = Duration::from_secs(20);
         let mut failures = Vec::new();
         let mut version = |path: &PathBuf, stage: &str| {
             discovery::version(
                 process::run(
                     Command::new(path).arg("-version"),
-                    Instant::now() + Duration::from_secs(2),
+                    Instant::now() + probe_timeout,
                     16384,
                 ),
                 stage,
@@ -115,12 +116,12 @@ impl FfmpegFrameCapture {
             ffmpeg_program.as_ref().map_or((false, false), |tool| {
                 let encoders = process::run(
                     Command::new(tool).args(["-hide_banner", "-encoders"]),
-                    Instant::now() + Duration::from_secs(2),
+                    Instant::now() + probe_timeout,
                     262144,
                 );
                 let filters = process::run(
                     Command::new(tool).args(["-hide_banner", "-filters"]),
-                    Instant::now() + Duration::from_secs(2),
+                    Instant::now() + probe_timeout,
                     262144,
                 );
                 let contains = |output: &process::ProcessOutput, name: &str| {

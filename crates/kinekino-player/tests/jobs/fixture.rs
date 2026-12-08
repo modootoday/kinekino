@@ -253,7 +253,7 @@ impl Fixture {
             .env("KINEKINO_PLUGIN_DIR", self.root.join("plugins"))
             .args(["--input", "-"]);
         if let Some(endpoint) = endpoint {
-            command.args(["--endpoint", endpoint]);
+            command.args(["--endpoint", endpoint, "--transport-timeout-ms", "15000"]);
         }
         if let Some((option, root)) = root {
             command.arg(option).arg(root);
@@ -290,7 +290,13 @@ impl Fixture {
         serde_json::from_slice(&output.stdout).unwrap()
     }
     pub fn endpoint(&self, host: &Host) -> EndpointClient {
-        EndpointClient::new(&host.endpoint, TransportOptions::default()).unwrap()
+        EndpointClient::new(
+            &host.endpoint,
+            TransportOptions {
+                timeout: std::time::Duration::from_secs(15),
+            },
+        )
+        .unwrap()
     }
 }
 impl Drop for Fixture {

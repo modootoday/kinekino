@@ -4,16 +4,9 @@ use blitz_dom::local_name;
 use kinekino_player_ui::Controller;
 use meari_native::domain::Viewport;
 use meari_native::infrastructure::document::InteractiveDocument;
-use std::time::Duration;
 
 pub(super) fn settle_all(c: &mut Controller<FakeEngine>) {
-    for _ in 0..60 {
-        c.poll();
-        if !c.view.studio.busy {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    crate::support::settle_studio(c);
 }
 
 pub(super) fn dom_text_by_id(doc: &InteractiveDocument, sel: &str) -> String {

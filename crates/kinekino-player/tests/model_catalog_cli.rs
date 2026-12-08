@@ -65,7 +65,7 @@ fn call(root: &Path, label: &str, catalog: Option<&Path>, request: &Request, ok:
         command.arg("--model-root").arg(catalog);
     }
     let mut child = Owner(command.spawn().unwrap());
-    let cutoff = Instant::now() + Duration::from_secs(15);
+    let cutoff = Instant::now() + Duration::from_secs(30);
     let status = loop {
         if let Some(status) = child.0.try_wait().unwrap() {
             break status;

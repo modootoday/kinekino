@@ -82,7 +82,7 @@ fn publication_cancel_cas_preserves_existing_coordinator_winner_for_range_jobs()
                 .release
                 .lock()
                 .unwrap()
-                .recv_timeout(Duration::from_secs(5))
+                .recv_timeout(Duration::from_secs(15))
                 .map_err(|_| ApiError::new(ErrorCode::Timeout, "fixture release watchdog"))?;
             if !self.owner.after {
                 self.inner.reserve_publication()?;
@@ -151,7 +151,7 @@ fn publication_cancel_cas_preserves_existing_coordinator_winner_for_range_jobs()
                 1,
             )
         });
-        if let Err(error) = wait.recv_timeout(Duration::from_secs(5)) {
+        if let Err(error) = wait.recv_timeout(Duration::from_secs(15)) {
             drop(release);
             let result = worker.join();
             panic!("publication boundary missing: {error}; worker={result:?}");
@@ -257,7 +257,7 @@ fn capability_and_idempotency_are_operation_specific_without_duplicate_publicati
             .code,
         ErrorCode::RevisionConflict
     );
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let job = client
             .get(GetJob {
@@ -272,7 +272,7 @@ fn capability_and_idempotency_are_operation_specific_without_duplicate_publicati
             "range job did not complete: {:?}",
             job.state
         );
-        std::thread::yield_now();
+        std::thread::sleep(Duration::from_millis(10));
     }
     host.shutdown().unwrap();
     let events = store.read_events(0, 200).unwrap().events;

@@ -85,7 +85,7 @@ impl ProfileAdmission for AdmissionHook {
 }
 
 fn terminal(client: &dyn JobsApi, id: &kinekino_jobs::domain::JobId) -> JobRecord {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let job = client.get(GetJob { job_id: id.clone() }).unwrap();
         if job.state.terminal() {

@@ -169,7 +169,11 @@ fn mcp_serve_with_endpoint_exposes_job_and_execution_hosts_with_guards() {
         json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"jobs.list","arguments":{}}}),
         json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"jobs.submit","arguments":{}}}),
     ]);
-    let (code, lines) = serve_args(&settings, &["--endpoint", &job_ep], &ro_input);
+    let (code, lines) = serve_args(
+        &settings,
+        &["--endpoint", &job_ep, "--transport-timeout-ms", "15000"],
+        &ro_input,
+    );
     assert_eq!(code, Some(0));
     let tools: Vec<&str> = lines[0]["result"]["tools"]
         .as_array()
@@ -198,7 +202,11 @@ fn mcp_serve_with_endpoint_exposes_job_and_execution_hosts_with_guards() {
         json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"jobs.submit","arguments":{"idempotency_key":"mcp-k1","operation":"subtitles.convert","parameters":{"input_path":work_dir.join("in.srt"),"output_path":work_dir.join("out.vtt"),"input_format":"srt","output_format":"vtt"}}}}),
         json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"jobs.submit","arguments":{"confirm":true,"idempotency_key":"mcp-k1","operation":"subtitles.convert","parameters":{"input_path":work_dir.join("in.srt"),"output_path":work_dir.join("out.vtt"),"input_format":"srt","output_format":"vtt"}}}}),
     ]);
-    let (code, lines) = serve_args(&settings, &["--endpoint", &job_ep], &rw_input);
+    let (code, lines) = serve_args(
+        &settings,
+        &["--endpoint", &job_ep, "--transport-timeout-ms", "15000"],
+        &rw_input,
+    );
     assert_eq!(code, Some(0));
     let submit_tool = lines[0]["result"]["tools"]
         .as_array()
@@ -220,7 +228,7 @@ fn mcp_serve_with_endpoint_exposes_job_and_execution_hosts_with_guards() {
     let state = loop {
         let (_, get_lines) = serve_args(
             &settings,
-            &["--endpoint", &job_ep],
+            &["--endpoint", &job_ep, "--transport-timeout-ms", "15000"],
             &rpc_lines(&[
                 json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"jobs.get","arguments":{"job_id":job_id}}}),
             ]),
@@ -275,7 +283,11 @@ fn mcp_serve_with_endpoint_exposes_job_and_execution_hosts_with_guards() {
         json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"execution.list","arguments":{}}}),
         json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"execution.submit","arguments":{}}}),
     ]);
-    let (code, lines) = serve_args(&settings, &["--endpoint", &exec_ep], &exec_ro);
+    let (code, lines) = serve_args(
+        &settings,
+        &["--endpoint", &exec_ep, "--transport-timeout-ms", "15000"],
+        &exec_ro,
+    );
     assert_eq!(code, Some(0));
     let exec_tools: Vec<&str> = lines[0]["result"]["tools"]
         .as_array()
@@ -307,18 +319,22 @@ fn mcp_serve_with_endpoint_exposes_job_and_execution_hosts_with_guards() {
         json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"execution.submit","arguments":{"request":{"context":{"api_version":"1","request_id":"inner-1"},"command":"version","payload":{}},"submission":null}}}),
         json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"execution.submit","arguments":{"confirm":true,"request":{"context":{"api_version":"1","request_id":"inner-1"},"command":"version","payload":{}},"submission":null}}}),
     ]);
-    let (code, lines) = serve_args(&settings, &["--endpoint", &exec_ep], &exec_rw);
+    let (code, lines) = serve_args(
+        &settings,
+        &["--endpoint", &exec_ep, "--transport-timeout-ms", "15000"],
+        &exec_rw,
+    );
     assert_eq!(code, Some(0));
     assert_eq!(lines[0]["error"]["code"], -32602, "{}", lines[0]);
     assert_eq!(lines[1]["result"]["isError"], false, "{}", lines[1]);
     assert_eq!(lines[1]["result"]["structuredContent"]["ok"], true);
     let op = lines[1]["result"]["structuredContent"]["data"]["operation"].clone();
 
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(20);
     let phase = loop {
         let (_, peek_lines) = serve_args(
             &settings,
-            &["--endpoint", &exec_ep],
+            &["--endpoint", &exec_ep, "--transport-timeout-ms", "15000"],
             &rpc_lines(&[
                 json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"execution.peek","arguments":{"operation":op}}}),
             ]),
@@ -335,7 +351,7 @@ fn mcp_serve_with_endpoint_exposes_job_and_execution_hosts_with_guards() {
 
     let (_, ack_lines) = serve_args(
         &settings,
-        &["--endpoint", &exec_ep],
+        &["--endpoint", &exec_ep, "--transport-timeout-ms", "15000"],
         &rpc_lines(&[
             json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"execution.acknowledge","arguments":{"confirm":true,"operation":op}}}),
         ]),

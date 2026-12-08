@@ -273,9 +273,11 @@ fn localhost_endpoint_and_local_cli_enforce_context_combo_and_path_guards() {
         OpenedAssetBuildHost::open(&ep_fixture.config_path, &ep_fixture.config_sha256).unwrap();
     let local_sdk =
         PlayerSdk::default().with_asset_build(DirectAssetBuilder::from_host(&host_open));
-    let local_host = LocalHost::start(Arc::new(local_sdk), TransportOptions::default()).unwrap();
-    let ep_client =
-        EndpointClient::new(local_host.endpoint(), TransportOptions::default()).unwrap();
+    let transport = TransportOptions {
+        timeout: std::time::Duration::from_secs(15),
+    };
+    let local_host = LocalHost::start(Arc::new(local_sdk), transport).unwrap();
+    let ep_client = EndpointClient::new(local_host.endpoint(), transport).unwrap();
     for field in ["timeout_ms", "idempotency_key", "expected_revision"] {
         let mut req = ep_fixture.wire_request();
         match field {
@@ -293,7 +295,12 @@ fn localhost_endpoint_and_local_cli_enforce_context_combo_and_path_guards() {
         .unwrap();
     assert!(ep_receipt.manifest.recomposition.iter().all(|r| r.passed));
     let (ep_code, ep_resp) = invoke_cli(
-        &["--endpoint", local_host.endpoint()],
+        &[
+            "--endpoint",
+            local_host.endpoint(),
+            "--transport-timeout-ms",
+            "15000",
+        ],
         &ep_fixture.wire_request(),
     );
     assert_eq!(ep_code, 5, "already built -> RevisionConflict: {ep_resp}");

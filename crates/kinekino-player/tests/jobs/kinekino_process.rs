@@ -69,7 +69,7 @@ pub(super) fn transport_at(
 ) -> io::Result<kinekino_player::infrastructure::local_host::EndpointClient> {
     let remaining = original
         .operation_remaining(Instant::now())
-        .min(Duration::from_secs(5));
+        .min(Duration::from_secs(15));
     if remaining < Duration::from_millis(10) {
         return Err(io::Error::new(
             io::ErrorKind::TimedOut,

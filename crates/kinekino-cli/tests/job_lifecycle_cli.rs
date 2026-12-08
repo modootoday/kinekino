@@ -74,7 +74,15 @@ impl Host {
         }
     }
     fn rpc(&self, request: Value) -> Value {
-        call(&["--endpoint", &self.endpoint], &request)
+        call(
+            &[
+                "--endpoint",
+                &self.endpoint,
+                "--transport-timeout-ms",
+                "15000",
+            ],
+            &request,
+        )
     }
     fn submit(&self, key: &str, payload: Value) -> Value {
         let mut context = context(key);

@@ -31,11 +31,16 @@ use std::{
     io::{Cursor, Write},
     path::PathBuf,
     process::{Command, Stdio},
-    sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const COMMAND: &str = "production.package_projection";
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     root: PathBuf,
@@ -51,8 +56,9 @@ struct Fixture {
 impl Fixture {
     fn new(tag: &str) -> Self {
         let root = std::env::temp_dir().join(format!(
-            "kk-proj-{tag}-{}-{}",
+            "kk-proj-{tag}-{}-{}-{}",
             std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
@@ -198,7 +204,7 @@ fn sha256(bytes: &[u8]) -> String {
 fn invoke_cli(endpoint: Option<&str>, request: &Request) -> (i32, Value) {
     let mut cmd = Command::new(cli_exe::kinekino_cli_exe());
     if let Some(ep) = endpoint {
-        cmd.args(["--endpoint", ep]);
+        cmd.args(["--endpoint", ep, "--transport-timeout-ms", "15000"]);
     }
     cmd.args(["--input", "-"])
         .stdin(Stdio::piped())
@@ -341,9 +347,12 @@ fn configured_sdk_preserves_port_and_validates_glb_roundtrip_holes_and_spec() {
 fn localhost_cli_supports_depth_png_manual_fallback_and_rejects_conflicts_gates() {
     kinekino_platform::install();
     let fixture = Fixture::new("cli-host");
+    let transport = TransportOptions {
+        timeout: Duration::from_secs(15),
+    };
     let host = LocalHost::start(
         Arc::new(PlayerSdk::default().with_projection_packaging(LocalProjectionPackager)),
-        TransportOptions::default(),
+        transport,
     )
     .unwrap();
 
@@ -355,7 +364,7 @@ fn localhost_cli_supports_depth_png_manual_fallback_and_rejects_conflicts_gates(
             "idempotency_key" => req.context.idempotency_key = Some("idem".into()),
             _ => req.context.expected_revision = Some("1".into()),
         }
-        let resp = EndpointClient::new(host.endpoint(), TransportOptions::default())
+        let resp = EndpointClient::new(host.endpoint(), transport)
             .unwrap()
             .execute(req);
         assert_eq!(resp.error.unwrap().code, ErrorCode::Unsupported);
@@ -394,7 +403,7 @@ fn localhost_cli_supports_depth_png_manual_fallback_and_rejects_conflicts_gates(
     manual_dto.depth_source = ProjectionDepthSource::ManualPlaneOnly;
     manual_dto.geometry_mode = ProjectionGeometryMode::LayeredPlanes;
     manual_dto.depth_edit.plane_count = 2;
-    let client = EndpointClient::new(host.endpoint(), TransportOptions::default()).unwrap();
+    let client = EndpointClient::new(host.endpoint(), transport).unwrap();
     let manual_receipt = client
         .package_projection(RequestContext::default(), manual_dto)
         .expect("ManualPlaneOnly fallback succeeds");

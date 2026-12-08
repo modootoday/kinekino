@@ -25,6 +25,7 @@ struct NoMediaFixture {
 }
 impl NoMediaFixture {
     fn create() -> (Self, NativePlaybackHost, SkipHostOwner) {
+        kinekino_platform::install();
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let root = std::env::temp_dir().join(format!(
             "native-no-media-carrier-{}-{}-{}",

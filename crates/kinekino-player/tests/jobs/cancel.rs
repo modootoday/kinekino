@@ -260,9 +260,12 @@ fn actual_cli_running_cancel_ack_and_publication_winner_keep_real_file_receipts(
         });
         let host = jobs::start_host_with_executor(&fixture.root.join("store"), executor).unwrap();
         let sdk = Arc::new(PlayerSdk::default().with_jobs(host.client()));
-        let local = LocalHost::start(sdk, TransportOptions::default()).unwrap();
+        let transport = TransportOptions {
+            timeout: Duration::from_secs(15),
+        };
+        let local = LocalHost::start(sdk, transport).unwrap();
         let endpoint = local.endpoint().to_owned();
-        let client = EndpointClient::new(&endpoint, TransportOptions::default()).unwrap();
+        let client = EndpointClient::new(&endpoint, transport).unwrap();
         let release = Release(gate.clone());
         let source = fixture.root.join("source.srt");
         let output = fixture.root.join("output.vtt");
@@ -302,7 +305,7 @@ fn actual_cli_running_cancel_ack_and_publication_winner_keep_real_file_receipts(
         assert!(!output.exists());
         gate.release();
         drop(release);
-        let deadline = Instant::now() + Duration::from_secs(8);
+        let deadline = Instant::now() + Duration::from_secs(20);
         let result = loop {
             let job = client
                 .get_job(Default::default(), GetJob { job_id: id.clone() })

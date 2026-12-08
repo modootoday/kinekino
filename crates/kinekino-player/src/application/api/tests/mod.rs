@@ -342,3 +342,51 @@ fn render_short_and_export_cards_preflight_and_schemas_match_job_contracts() {
         ErrorCode::Unsupported
     );
 }
+
+#[test]
+fn schema_for_non_capture_commands_does_not_probe_frame_capability() {
+    use crate::application::frame_capture::{
+        CapturedFrame, FrameCaptureCapability, FrameCapturePort,
+    };
+    use crate::domain::frame_capture::CaptureFrame;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    struct CountingFrameCapture(Arc<AtomicUsize>);
+    impl FrameCapturePort for CountingFrameCapture {
+        fn capability(&self) -> FrameCaptureCapability {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            FrameCaptureCapability {
+                adapter: "counting".into(),
+                hdr_mode: "unsupported".into(),
+                ..Default::default()
+            }
+        }
+        fn capture(&self, _: &CaptureFrame, _: u64) -> Result<CapturedFrame, ApiError> {
+            Err(ApiError::new(ErrorCode::Unsupported, "unused"))
+        }
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let sdk = PlayerSdk::default().with_frame_capture(CountingFrameCapture(calls.clone()));
+
+    for command in ["version", "subtitles.convert", "proposals.list"] {
+        let mut req = Request::new("schema");
+        req.payload = serde_json::json!({ "command": command });
+        let resp = sdk.execute(req);
+        assert!(resp.ok, "{command}: {:?}", resp.error);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            0,
+            "schema for {command} unexpectedly probed frame capability"
+        );
+    }
+
+    let mut capture_req = Request::new("schema");
+    capture_req.payload = serde_json::json!({ "command": "production.capture_frame" });
+    let capture_resp = sdk.execute(capture_req);
+    assert!(capture_resp.ok, "{:?}", capture_resp.error);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}

@@ -69,3 +69,22 @@ pub fn go<E: kinekino_player_ui::Engine>(
     c.apply(command);
     c.finish();
 }
+
+/// Polls until the studio worker finishes, failing fast if it remains busy past 5s.
+#[allow(dead_code)]
+pub fn settle_studio<E: kinekino_player_ui::Engine>(c: &mut kinekino_player_ui::Controller<E>) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut sleep_ms = 1_u64;
+    loop {
+        c.poll();
+        if !c.view.studio.busy {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "studio worker did not settle within 5s"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(sleep_ms));
+        sleep_ms = (sleep_ms * 2).min(5);
+    }
+}

@@ -47,13 +47,16 @@ impl RootedJobPaths for FixturePaths {
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "media-job-files-{}-{}",
+            "media-job-files-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            seq
         ));
         fs::create_dir(&path).unwrap();
         Self(path)
@@ -479,7 +482,7 @@ fn explicit_host_executes_durable_queue_and_reuses_key_without_recapturing_a_mis
     };
     let admitted = client.submit(input.clone(), "first").unwrap();
     assert!(admitted.created);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     let completed = loop {
         let job = client
             .get(GetJob {

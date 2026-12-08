@@ -128,7 +128,8 @@ pub fn execute_with_reviews_recoverable(
         "schema" => super::schema::schema(
             &request.payload,
             storage.available(),
-            frame.capability().available,
+            request.payload["command"] == "production.capture_frame"
+                && frame.capability().available,
             playback.available(),
             control.available(),
             reviews.available(),
