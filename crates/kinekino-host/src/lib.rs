@@ -29,7 +29,10 @@ pub mod fixtures;
 #[path = "player_gui/mod.rs"]
 pub mod player_gui;
 mod studio;
-pub use runner::{adblock, execute_value, run};
+pub use runner::{
+    adblock, execute_endpoint_value, execute_value, parse_transport_timeout_ms, run,
+    validate_endpoint,
+};
 pub use studio::{
     Asset2dLayerHostInput, Asset2dLayerHostMetric, Asset2dPreviewHostInput,
     Asset2dPreviewHostResult, Asset2dPreviewView, Asset2dRecompositionHost, HostPixelBounds,

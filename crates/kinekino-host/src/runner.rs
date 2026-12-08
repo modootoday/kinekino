@@ -13,7 +13,9 @@ mod in_process;
 mod projection;
 #[path = "runner/transport_timeout.rs"]
 mod transport_timeout;
-pub use in_process::execute_value;
+pub use in_process::{
+    execute_endpoint_value, execute_value, parse_transport_timeout_ms, validate_endpoint,
+};
 
 #[derive(serde::Serialize)]
 struct HostFailure {
