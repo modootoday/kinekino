@@ -1,5 +1,5 @@
 //! Exact checkpoint source mounts. HTTP/browser source remains a separate closure.
-#[path = "../../src/application/download/owned_session.rs"]
+#[path = "../../src/application/download/owned_session/mod.rs"]
 pub(crate) mod owned_session;
 #[path = "../../src/application/download/ports.rs"]
 mod ports;
