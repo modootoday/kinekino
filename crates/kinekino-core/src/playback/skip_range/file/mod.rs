@@ -1,12 +1,13 @@
-//! JSON file adapter for [`ResumeStore`] (#9): versioned v1 body, atomic per-process tmp + rename writes,
-//! corrupt files preserved as `.corrupt`, newer-version files never overwritten.
+//! JSON file adapter for [`SkipRangeStore`] (ADR 20261105131646): versioned v1 body,
+//! atomic per-process tmp + rename writes, corrupt files preserved as `.corrupt`,
+//! newer-version files never overwritten.
 mod format;
 mod location;
 
-pub use location::default_resume_file;
+pub use location::default_skip_ranges_file;
 
-use super::resume::ResumePoint;
-use super::store::ResumeStore;
+use super::range::SkipRange;
+use super::store::SkipRangeStore;
 use crate::port::error::{ErrorCode, PortError, PortResult};
 use format::{Decoded, Entries, Entry};
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ fn system_now_ms() -> u64 {
 }
 
 #[derive(Debug, Clone)]
-pub struct FileResumeStore {
+pub struct FileSkipRangeStore {
     path: PathBuf,
     clock: Clock,
 }
@@ -39,7 +40,7 @@ enum Loaded {
     Newer,
 }
 
-impl FileResumeStore {
+impl FileSkipRangeStore {
     pub fn at(path: impl Into<PathBuf>) -> Self {
         Self::with_clock(path, system_now_ms)
     }
@@ -53,15 +54,14 @@ impl FileResumeStore {
         &self.path
     }
 
-    /// `<file name><suffix>` next to the store file, e.g. `resume.json.tmp`.
+    /// `<file name><suffix>` next to the store file, e.g. `skip-ranges.json.tmp`.
     fn sibling(&self, suffix: &str) -> PathBuf {
         let mut name = self.path.file_name().unwrap_or_default().to_owned();
         name.push(suffix);
         self.path.with_file_name(name)
     }
 
-    /// `<file name>.<pid>.tmp`: each process writes its own temp file, so concurrent
-    /// writers never truncate each other's and the last rename wins.
+    /// `<file name>.<pid>.tmp`: each process writes its own temp file.
     fn temp_path(&self) -> PathBuf {
         self.sibling(&format!(".{}.tmp", std::process::id()))
     }
@@ -70,7 +70,7 @@ impl FileResumeStore {
     fn error(&self, code: ErrorCode, cause: impl std::fmt::Display) -> PortError {
         PortError::new(
             code,
-            format!("resume file {}: {cause}", self.path.display()),
+            format!("skip ranges file {}: {cause}", self.path.display()),
         )
     }
 
@@ -113,14 +113,12 @@ impl FileResumeStore {
         let tmp = self.temp_path();
         let written = write_then_rename(&tmp, &self.path, &body);
         if written.is_err() {
-            // Best effort: a failed write must not leave its temp file behind.
             let _ = std::fs::remove_file(&tmp);
         }
         written.map_err(io)
     }
 }
 
-/// Writes and syncs `body` to `tmp`, then renames it over `path`.
 fn write_then_rename(tmp: &Path, path: &Path, body: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut f = std::fs::File::create(tmp)?;
@@ -130,20 +128,19 @@ fn write_then_rename(tmp: &Path, path: &Path, body: &[u8]) -> std::io::Result<()
     std::fs::rename(tmp, path)
 }
 
-impl ResumeStore for FileResumeStore {
-    fn get(&self, key: &str) -> PortResult<Option<ResumePoint>> {
+impl SkipRangeStore for FileSkipRangeStore {
+    fn get(&self, key: &str) -> PortResult<Option<SkipRange>> {
         Ok(match self.load()? {
-            Loaded::Ready(entries) => entries.get(key).map(Entry::point),
+            Loaded::Ready(entries) => entries.get(key).and_then(Entry::range),
             Loaded::Corrupt | Loaded::Newer => None,
         })
     }
-    fn put(&mut self, key: &str, p: ResumePoint) -> PortResult<()> {
+    fn put(&mut self, key: &str, range: SkipRange) -> PortResult<()> {
         let mut entries = self.load_for_write()?;
-        entries.insert(key.into(), Entry::from_point(p, (self.clock)()));
+        entries.insert(key.into(), Entry::from_range(range, (self.clock)()));
         self.save(&mut entries)
     }
     fn clear(&mut self, key: &str) -> PortResult<bool> {
-        // Corrupt or newer files hold no readable key, so there is nothing to clear.
         let Loaded::Ready(mut entries) = self.load()? else {
             return Ok(false);
         };

@@ -1,9 +1,14 @@
 //! OS-neutral Studio SDK/Jobs port (`Class::Contract`).
-use super::asset_dto::*;
-use super::dto::*;
-use super::production_dto::*;
-use super::projection_dto::*;
-use super::subtitles_dto::*;
+use super::cards::*;
+use super::frame::*;
+use super::jobs::*;
+use super::models::*;
+use super::projection::*;
+use super::shorts::*;
+use super::subject_assets::*;
+use super::subtitles::*;
+use super::workspace::*;
+use crate::projects::*;
 
 /// Consumed by `kinekino-player-ui` (`Class::Adapter`) and composed in `kinekino-app`.
 pub trait StudioPort: Send + Sync {

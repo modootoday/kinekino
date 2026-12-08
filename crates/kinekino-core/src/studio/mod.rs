@@ -1,14 +1,23 @@
 //! Studio workspace contracts and OS-neutral ports (`Class::Contract`).
-pub mod asset_dto;
-pub mod dto;
+pub mod cards;
+pub mod frame;
+pub mod jobs;
+pub mod models;
 pub mod ports;
-pub mod production_dto;
-pub mod projection_dto;
-pub mod subtitles_dto;
+pub mod projection;
+pub mod shorts;
+pub mod subject_assets;
+pub mod subtitles;
+pub mod workspace;
 
-pub use asset_dto::*;
-pub use dto::*;
+pub use crate::projects::*;
+pub use cards::*;
+pub use frame::*;
+pub use jobs::*;
+pub use models::*;
 pub use ports::StudioPort;
-pub use production_dto::*;
-pub use projection_dto::*;
-pub use subtitles_dto::*;
+pub use projection::*;
+pub use shorts::*;
+pub use subject_assets::*;
+pub use subtitles::*;
+pub use workspace::*;
