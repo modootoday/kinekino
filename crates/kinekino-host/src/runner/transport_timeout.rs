@@ -1,13 +1,6 @@
 //! CLI 전송 기한. SDK 작업 timeout 및 자동 재시도와 분리한다.
 use super::*;
-pub(super) fn from_args(args: &[String]) -> Result<std::time::Duration, ApiError> {
-    let value = args
-        .windows(2)
-        .find(|pair| pair[0] == "--transport-timeout-ms")
-        .map(|pair| pair[1].as_str());
-    if value.is_some() && !args.iter().any(|arg| arg == "--endpoint") {
-        return Err(invalid("Transport timeout requires --endpoint"));
-    }
+pub(super) fn parse_ms(value: Option<&str>) -> Result<std::time::Duration, ApiError> {
     let millis = match value {
         None => kinekino_player::application::local_host::DEFAULT_TIMEOUT_MS,
         Some(value) => {
@@ -24,6 +17,17 @@ pub(super) fn from_args(args: &[String]) -> Result<std::time::Duration, ApiError
         }
     };
     Ok(std::time::Duration::from_millis(millis))
+}
+
+pub(super) fn from_args(args: &[String]) -> Result<std::time::Duration, ApiError> {
+    let value = args
+        .windows(2)
+        .find(|pair| pair[0] == "--transport-timeout-ms")
+        .map(|pair| pair[1].as_str());
+    if value.is_some() && !args.iter().any(|arg| arg == "--endpoint") {
+        return Err(invalid("Transport timeout requires --endpoint"));
+    }
+    parse_ms(value)
 }
 #[cfg(test)]
 mod tests {
