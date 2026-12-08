@@ -20,6 +20,7 @@ use std::{
     fs,
     io::Cursor,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -126,9 +127,11 @@ fn make_layer(layer_id: &str, kind: LayerKind, transform: AssetTransform) -> Ass
 }
 
 fn temp_root(tag: &str) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     std::env::temp_dir().join(format!(
-        "kk-build-assets-{tag}-{}-{}",
+        "kk-build-assets-{tag}-{}-{}-{}",
         std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()

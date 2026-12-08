@@ -1,17 +1,13 @@
 //! Roundtrip integration test for `Controller` -> `StudioBridge` -> `card_bundle::prepare`.
+use super::bridge_harness::{NoopEngine, settle};
 use kinekino_app::{StudioBridge, StudioRoots};
-use kinekino_core::playback::{FakeSurface, RgbaFrame, VideoSurface};
-use kinekino_core::port::error::PortResult;
 use kinekino_core::studio::*;
-use kinekino_player_ui::{
-    Command, Controller, Engine, StudioCardsCommand, StudioFilePick, StudioView,
-};
+use kinekino_player_ui::{Command, Controller, StudioCardsCommand, StudioFilePick};
 use serde_json::json;
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::Duration,
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -34,42 +30,6 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-#[derive(Default)]
-struct NoopEngine(FakeSurface);
-impl VideoSurface for NoopEngine {
-    fn frame_ready(&mut self) -> PortResult<bool> {
-        self.0.frame_ready()
-    }
-    fn render(&mut self, frame: &mut RgbaFrame) -> PortResult<()> {
-        self.0.render(frame)
-    }
-}
-impl Engine for NoopEngine {
-    fn begin_load(&mut self, _: &str, _: f64) -> PortResult<()> {
-        Ok(())
-    }
-    fn load_ready(&mut self) -> PortResult<bool> {
-        Ok(true)
-    }
-    fn command(&mut self, _: &[&str]) -> PortResult<()> {
-        Ok(())
-    }
-    fn property(&mut self, _: &str) -> Option<f64> {
-        None
-    }
-}
-
-fn settle(c: &mut Controller<NoopEngine>) {
-    let _ = std::mem::size_of::<StudioView>();
-    for _ in 0..80 {
-        c.poll();
-        if !c.view.studio.busy {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

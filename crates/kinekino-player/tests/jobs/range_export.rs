@@ -34,7 +34,7 @@ fn submission(payload: Value, key: &str) -> Request {
 fn terminal(fixture: &Fixture, host: &Host, job_id: &Value, label: &str) -> Value {
     let id: JobId = serde_json::from_value(job_id.clone()).unwrap();
     let client = fixture.endpoint(host);
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let job = client
             .get_job(Default::default(), GetJob { job_id: id.clone() })

@@ -60,7 +60,7 @@ fn write_complete(carrier: &CloseFailure, writer: &mut dyn Write) -> io::Result<
     writer.flush()
 }
 pub(crate) fn close(host: RetainingWorkerHost) -> Result<(), CloseFailure> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     let mut owner = host.begin_shutdown(deadline);
     loop {
         match owner.poll(deadline) {

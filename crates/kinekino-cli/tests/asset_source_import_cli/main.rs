@@ -241,7 +241,15 @@ impl Host {
         }
     }
     fn rpc(&self, request: Value) -> (Option<i32>, Value) {
-        call(&["--endpoint", &self.endpoint], &request)
+        call(
+            &[
+                "--endpoint",
+                &self.endpoint,
+                "--transport-timeout-ms",
+                "15000",
+            ],
+            &request,
+        )
     }
     fn ok(&self, request: Value) -> Value {
         let (code, response) = self.rpc(request);

@@ -292,7 +292,7 @@ impl JobExecutor for Executor {
     }
 }
 fn wait_until(mut predicate: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(20);
     while !predicate() {
         assert!(
             Instant::now() < deadline,

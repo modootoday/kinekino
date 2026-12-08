@@ -1,4 +1,5 @@
 //! RED->GREEN adapter contract tests for `kinekino_app::StudioBridge` against real temp SDK roots.
+mod bridge_harness;
 mod bundle_roundtrip;
 mod pr2_4;
 mod production;
@@ -432,45 +433,9 @@ fn studio_bridge_wires_subtitles_convert_from_transcript_correction_and_unsuppor
 
 #[test]
 fn studio_bridge_correction_controller_accept_export_losses_and_revert_all() {
-    use kinekino_core::playback::{FakeSurface, RgbaFrame, VideoSurface};
-    use kinekino_core::port::error::PortResult;
+    use bridge_harness::{NoopEngine, settle};
     use kinekino_core::studio::{StudioWorkspace, SubtitleTab};
-    use kinekino_player_ui::{Command, Controller, Engine, StudioView, meari_props};
-    use std::time::Duration;
-
-    #[derive(Default)]
-    struct NoopEngine(FakeSurface);
-    impl VideoSurface for NoopEngine {
-        fn frame_ready(&mut self) -> PortResult<bool> {
-            self.0.frame_ready()
-        }
-        fn render(&mut self, frame: &mut RgbaFrame) -> PortResult<()> {
-            self.0.render(frame)
-        }
-    }
-    impl Engine for NoopEngine {
-        fn begin_load(&mut self, _: &str, _: f64) -> PortResult<()> {
-            Ok(())
-        }
-        fn load_ready(&mut self) -> PortResult<bool> {
-            Ok(true)
-        }
-        fn command(&mut self, _: &[&str]) -> PortResult<()> {
-            Ok(())
-        }
-        fn property(&mut self, _: &str) -> Option<f64> {
-            None
-        }
-    }
-    fn settle(c: &mut Controller<NoopEngine>) {
-        for _ in 0..80 {
-            c.poll();
-            if !c.view.studio.busy {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
+    use kinekino_player_ui::{Command, Controller, StudioView, meari_props};
     let _ = std::mem::size_of::<StudioView>();
 
     let prop_root = TempDir::new("bridge-corr-e2e");

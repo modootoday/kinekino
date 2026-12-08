@@ -4,19 +4,10 @@ use crate::support::FakeEngine;
 use kinekino_core::studio::{CorrectionCueItem, StudioWorkspace, SubtitleTab};
 use kinekino_player_ui::{Command, Controller, Session, meari_props};
 use meari_native::application::Renderer;
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::sync::{Arc, Mutex};
 
 fn settle_all(c: &mut Controller<FakeEngine>) {
-    for _ in 0..40 {
-        c.poll();
-        if !c.view.studio.busy {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    crate::support::settle_studio(c);
 }
 
 fn dom_text_by_id(

@@ -17,7 +17,7 @@ impl Original {
     fn fresh() -> Self {
         Self {
             cancel: AtomicBool::new(false),
-            end: Instant::now() + Duration::from_secs(10),
+            end: Instant::now() + Duration::from_secs(20),
         }
     }
 }

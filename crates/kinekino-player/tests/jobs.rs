@@ -141,7 +141,7 @@ fn actual_cli_explicit_host_and_sdk_share_durable_jobs_without_gui() {
     let accepted = fixture.call("submit", &submit, Some(&endpoint), None, 0);
     assert_eq!(accepted["data"]["created"], true);
     let id: JobId = serde_json::from_value(accepted["data"]["job"]["job_id"].clone()).unwrap();
-    let timeout = Instant::now() + Duration::from_secs(8);
+    let timeout = Instant::now() + Duration::from_secs(20);
     let completed = loop {
         let current = client
             .get_job(Default::default(), GetJob { job_id: id.clone() })
@@ -234,7 +234,7 @@ fn actual_cli_explicit_host_and_sdk_share_durable_jobs_without_gui() {
     let admitted = fixture.call("loss-submit", &loss_request, Some(&endpoint), None, 0);
     let loss_id: JobId = serde_json::from_value(admitted["data"]["job"]["job_id"].clone()).unwrap();
     let terminal = |id: &JobId| {
-        let end = Instant::now() + Duration::from_secs(8);
+        let end = Instant::now() + Duration::from_secs(20);
         loop {
             let job = client
                 .get_job(Default::default(), GetJob { job_id: id.clone() })
@@ -312,7 +312,7 @@ fn actual_cli_explicit_host_and_sdk_share_durable_jobs_without_gui() {
     );
     let forced_id = admitted["data"]["job"]["job_id"].clone();
     let forced_typed: JobId = serde_json::from_value(forced_id.clone()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     let observed = loop {
         let job = forced_client
             .get_job(

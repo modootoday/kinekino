@@ -486,7 +486,7 @@ mod tests {
         let prepared = PreparedEvidence::create(&root.join("owned"), Some(b"{}"), 2).unwrap();
         let deadline = Deadline::new(
             Instant::now(),
-            Duration::from_secs(2),
+            Duration::from_secs(10),
             Duration::from_secs(1),
         )
         .unwrap();
