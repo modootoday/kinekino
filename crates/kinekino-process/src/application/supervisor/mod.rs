@@ -1,4 +1,4 @@
-#[path = "supervisor/ports.rs"]
+#[path = "ports.rs"]
 mod ports;
 use super::raw_records::{RecordCursor, RecordPoll};
 pub use ports::ReceiptSink;

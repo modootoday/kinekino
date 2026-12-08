@@ -16,7 +16,7 @@ pub(crate) mod immutable_storage_paths;
 pub(crate) mod media_probe;
 #[path = "support/download_real_probe.rs"]
 mod real_probe;
-#[path = "../src/infrastructure/download/staged_output.rs"]
+#[path = "../src/infrastructure/download/staged_output/mod.rs"]
 pub(crate) mod staged_output;
 #[path = "../src/infrastructure/storage_directory_identity.rs"]
 pub(crate) mod storage_directory_identity;

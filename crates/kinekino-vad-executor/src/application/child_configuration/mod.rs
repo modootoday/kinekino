@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 pub const MAX_CHILD_CONFIGURATION_BYTES: u64 = 8192;
 pub const CHILD_CONFIGURATION_FILE: &str = "parent-release.v1.json";
-#[path = "child_configuration/deployment.rs"]
+#[path = "deployment.rs"]
 mod deployment;
 pub use deployment::{ChildNativeDeployment, ChildNativeModule, ChildPinnedFile};
 
@@ -222,5 +222,5 @@ struct Wire {
 }
 
 #[cfg(test)]
-#[path = "child_configuration/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

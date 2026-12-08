@@ -180,6 +180,15 @@ impl kinekino_core::platform::OsPolicy for CurrentOs {
     fn runtime_modules(&self) -> &dyn kinekino_core::platform::runtime_modules::RuntimeModules {
         &adapter::process::runtime_modules::RUNTIME_MODULES
     }
+    fn open_null_sink(&self) -> std::io::Result<std::fs::File> {
+        adapter::io::open_null_sink()
+    }
+    fn file_from_pipe_reader(&self, reader: std::io::PipeReader) -> std::fs::File {
+        adapter::io::file_from_pipe_reader(reader)
+    }
+    fn file_from_pipe_writer(&self, writer: std::io::PipeWriter) -> std::fs::File {
+        adapter::io::file_from_pipe_writer(writer)
+    }
 }
 
 /// Installs [`CurrentOs`] as the process-wide OS policy. Idempotent; call from every entry.
@@ -262,6 +271,34 @@ mod install_tests {
                 assert!(!runtime.module_names_equal("libc.so.6", "LIBC.SO.6"));
                 assert!(runtime.module_names_equal("libc.so.6", "libc.so.6"));
             }
+        }
+    }
+
+    #[test]
+    fn stdio_pipe_conversion_null_sink_and_host_tool_metadata_work() {
+        use std::io::{Read, Write};
+        super::install();
+        let os = kinekino_core::platform::os();
+        let mut sink = os.open_null_sink().unwrap();
+        sink.write_all(b"discarded").unwrap();
+        let (reader, writer) = std::io::pipe().unwrap();
+        let mut writer_file = os.file_from_pipe_writer(writer);
+        writer_file.write_all(b"pipe-ok").unwrap();
+        drop(writer_file);
+        let mut reader_file = os.file_from_pipe_reader(reader);
+        let mut out = String::new();
+        reader_file.read_to_string(&mut out).unwrap();
+        assert_eq!(out, "pipe-ok");
+
+        let host = os.host();
+        if host.os_family() == kinekino_core::platform::OsFamily::Windows {
+            assert!(host.has_cooperative_process_cancel());
+            assert_eq!(host.executable_suffix(), ".exe");
+            assert!(!host.extra_ffmpeg_search_dirs().is_empty());
+        } else {
+            assert!(!host.has_cooperative_process_cancel());
+            assert_eq!(host.executable_suffix(), "");
+            assert!(host.extra_ffmpeg_search_dirs().is_empty());
         }
     }
 }

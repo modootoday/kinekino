@@ -30,7 +30,7 @@ enum State {
 struct Ready {
     family: Box<dyn OwnedFamily>,
     stdin: File,
-    stdout: File,
+    stdout: Option<File>,
     pid: u32,
     last_response_at: Instant,
 }
@@ -186,7 +186,7 @@ impl PluginWorker {
         self.state = State::Ready(Ready {
             family,
             stdin: super::stdio::file_from_pipe_writer(stdin_writer),
-            stdout: super::stdio::file_from_pipe_reader(stdout_reader),
+            stdout: Some(super::stdio::file_from_pipe_reader(stdout_reader)),
             pid,
             last_response_at: Instant::now(),
         });
@@ -210,11 +210,9 @@ impl PluginWorker {
         }
 
         let timeout = self.call_timeout;
-        let placeholder = match super::stdio::null_sink() {
-            Ok(file) => file,
-            Err(e) => return Exchange::Transport(SourceError::Unavailable(e.to_string())),
+        let Some(stdout) = ready.stdout.take() else {
+            return Exchange::Transport(SourceError::Unavailable("worker stdout missing".into()));
         };
-        let stdout = std::mem::replace(&mut ready.stdout, placeholder);
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let limited = std::io::Read::take(stdout, MAX_RESPONSE_BYTES);
@@ -232,7 +230,7 @@ impl PluginWorker {
                 return Exchange::Transport(SourceError::Unavailable("call timeout".into()));
             }
         };
-        ready.stdout = stdout;
+        ready.stdout = Some(stdout);
         let reply = match read_result {
             Ok(reply) => reply,
             Err(e) => return Exchange::Transport(SourceError::Unavailable(e.to_string())),

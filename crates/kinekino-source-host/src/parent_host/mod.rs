@@ -1,5 +1,5 @@
 //! Original process/IPC close custody. No launcher, replay grant or SDK registry.
-#[path = "parent_host/ports.rs"]
+#[path = "ports.rs"]
 mod ports;
 pub use ports::ParentReceiptSink;
 mod close;

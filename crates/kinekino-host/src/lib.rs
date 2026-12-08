@@ -14,15 +14,15 @@ mod host_shutdown;
 #[path = "job_host.rs"]
 mod job_host;
 #[cfg(windows)]
-#[path = "native_host.rs"]
+#[path = "native_host/mod.rs"]
 mod native_host;
 #[path = "playback_host.rs"]
 mod playback_host;
 #[path = "provider_host.rs"]
 mod provider_host;
-#[path = "review_host.rs"]
+#[path = "review_host/mod.rs"]
 mod review_host;
-#[path = "runner.rs"]
+#[path = "runner/mod.rs"]
 mod runner;
 
 pub mod fixtures;

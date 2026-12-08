@@ -29,6 +29,12 @@ pub trait PlatformHost {
     /// Whether a pinned tool runs from its verified open handle
     /// ([`OsPolicy::pinned_program`]), so a later change at its path cannot alter what runs.
     fn has_handle_execution(&self) -> bool;
+    /// Whether owned external tool processes support cooperative cancellation on this host.
+    fn has_cooperative_process_cancel(&self) -> bool;
+    /// Platform executable filename suffix (e.g. `".exe"` on Windows, `""` on Unix).
+    fn executable_suffix(&self) -> &'static str;
+    /// Extra platform-standard search directories for FFmpeg/FFprobe discovery.
+    fn extra_ffmpeg_search_dirs(&self) -> &'static [&'static str];
 }
 
 /// How other handles may share a file opened through the platform port.
@@ -154,6 +160,12 @@ pub trait OsPolicy: Send + Sync {
     fn window(&self) -> &dyn window::WindowPort;
     /// Runtime-module observation and native-binary baseline port.
     fn runtime_modules(&self) -> &dyn runtime_modules::RuntimeModules;
+    /// Opens a write-only null sink handle (`NUL` on Windows, `/dev/null` on Unix).
+    fn open_null_sink(&self) -> std::io::Result<std::fs::File>;
+    /// Converts a standard anonymous pipe reader into an owned [`std::fs::File`].
+    fn file_from_pipe_reader(&self, reader: std::io::PipeReader) -> std::fs::File;
+    /// Converts a standard anonymous pipe writer into an owned [`std::fs::File`].
+    fn file_from_pipe_writer(&self, writer: std::io::PipeWriter) -> std::fs::File;
 }
 
 static OS: std::sync::OnceLock<&'static dyn OsPolicy> = std::sync::OnceLock::new();

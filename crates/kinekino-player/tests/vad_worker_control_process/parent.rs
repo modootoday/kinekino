@@ -7,7 +7,7 @@ mod configured_payload;
 mod scenarios;
 #[path = "support.rs"]
 mod support;
-#[path = "../../../kinekino-vad-executor/src/infrastructure/worker_control.rs"]
+#[path = "../../../kinekino-vad-executor/src/infrastructure/worker_control/mod.rs"]
 mod worker_control;
 use crate::{fixture_barrier, fixture_data::FixtureData, fixture_payload::FixturePayload};
 use kinekino_media_contracts::errors::{ApiError, ErrorCode};

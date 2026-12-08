@@ -1,5 +1,5 @@
 //! Explicit startup adapter; settings select inputs, actual producers supply authority.
-#[path = "review_host/settings.rs"]
+#[path = "settings.rs"]
 mod settings;
 use kinekino_player::{
     application::{
